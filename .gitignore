@@ -1,9 +1,6 @@
 # Dependencies
 node_modules/
 
-# Build output
-dist/
-
 # IDE
 .idea/
 .vscode/
@@ -32,3 +29,9 @@ coverage/
 tmp/
 temp/
 *.tmp
+
+# Package lock
+package-lock.json
+
+# Claude Code config
+CLAUDE.md
