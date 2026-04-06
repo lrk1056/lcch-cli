@@ -49,8 +49,8 @@ ${chalk.bold('示例:')}
   ${chalk.cyan('lcch projects scan')}           扫描无效项目
   ${chalk.cyan('lcch projects clean')}          清理无效项目
   ${chalk.cyan('lcch projects list')}           列出所有项目
-  ${chalk.cyan('lcch backup list')}             列出备份
-  ${chalk.cyan('lcch backup create')}           手动创建备份
+  ${chalk.cyan('lcch backup_config list')}       列出备份
+  ${chalk.cyan('lcch backup_config create')}     手动创建备份
   ${chalk.cyan('lcch config path')}             显示配置文件路径
 `);
 
@@ -229,12 +229,14 @@ projectsCmd
       // 创建备份
       const backupPath = await createBackup();
       console.log(chalk.green(`\n✓ 已创建备份: ${path.basename(backupPath)}`));
+      console.log(chalk.gray(`  恢复命令: lcch backup_config restore ${path.basename(backupPath)}`));
 
       // 执行删除
       removeProjects(config, projectsToDelete);
       await writeConfig(config);
 
-      console.log(chalk.green(`\n✓ 成功清理 ${projectsToDelete.length} 个项目！`));
+      console.log(chalk.green(`✓ 成功清理 ${projectsToDelete.length} 个项目！`));
+      console.log(chalk.gray(`  恢复命令: lcch backup_config restore ${path.basename(backupPath)}`));
       console.log(chalk.gray(`  剩余 ${result.totalCount - projectsToDelete.length} 个项目`));
 
     } catch (error) {
@@ -247,10 +249,10 @@ projectsCmd
 // backup 子命令 - 备份管理
 // ============================================================
 const backupCmd = program
-  .command('backup')
+  .command('backup_config')
   .description('管理 Claude Code 配置备份');
 
-// lcch backup list - 列出备份
+// lcch backup_config list - 列出备份
 backupCmd
   .command('list')
   .description('列出所有备份文件')
@@ -278,7 +280,7 @@ backupCmd
     }
   });
 
-// lcch backup create - 手动创建备份
+// lcch backup_config create - 手动创建备份
 backupCmd
   .command('create')
   .description('手动创建配置备份')
@@ -300,7 +302,7 @@ backupCmd
     }
   });
 
-// lcch backup restore - 恢复备份
+// lcch backup_config restore - 恢复备份
 backupCmd
   .command('restore [file]')
   .description('恢复配置备份')
@@ -360,7 +362,8 @@ backupCmd
       }
 
       await restoreBackup(backupPath);
-      console.log(chalk.green('✓ 配置已成功恢复！'));
+      console.log(chalk.green(`✓ 配置已成功恢复！`));
+      console.log(chalk.gray(`  提示: 如需恢复，可使用 lcch backup_config restore`));
 
     } catch (error) {
       console.error(chalk.red(`错误: ${(error as Error).message}`));
@@ -368,7 +371,7 @@ backupCmd
     }
   });
 
-// lcch backup delete - 删除备份
+// lcch backup_config delete - 删除备份
 backupCmd
   .command('delete [file]')
   .description('删除备份文件')
@@ -398,7 +401,8 @@ backupCmd
         }
 
         await deleteBackup(backupPath);
-        console.log(chalk.green('✓ 备份已删除'));
+      console.log(chalk.green('✓ 备份已删除'));
+      console.log(chalk.gray(`  提示: 如需恢复，可使用 lcch backup_config restore`));
       } else {
         // 交互式选择多个
         const backups = await listBackups();
@@ -438,7 +442,8 @@ backupCmd
         for (const bp of selectedBackups) {
           await deleteBackup(bp);
         }
-        console.log(chalk.green(`✓ 已删除 ${selectedBackups.length} 个备份`));
+      console.log(chalk.green(`✓ 已删除 ${selectedBackups.length} 个备份`));
+      console.log(chalk.gray(`  提示: 如需恢复，可使用 lcch backup_config restore`));
       }
 
     } catch (error) {

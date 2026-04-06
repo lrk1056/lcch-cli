@@ -54,22 +54,22 @@ lcch projects clean --force
 
 ```bash
 # 列出备份
-lcch backup list
+lcch backup_config list
 
 # 创建备份
-lcch backup create
+lcch backup_config create
 
 # 恢复备份（交互式选择）
-lcch backup restore
+lcch backup_config restore
 
 # 恢复指定备份（按文件名）
-lcch backup restore claude_config_backup.1234567890
+lcch backup_config restore claude_config_backup.1234567890
 
 # 删除备份（交互式选择）
-lcch backup delete
+lcch backup_config delete
 
 # 删除指定备份（按文件名）
-lcch backup delete claude_config_backup.1234567890
+lcch backup_config delete claude_config_backup.1234567890
 ```
 
 ### 配置信息
@@ -99,13 +99,13 @@ lcch projects clean --all
 lcch projects clean --dry-run
 
 # 创建备份
-lcch backup create
+lcch backup_config create
 
 # 列出备份
-lcch backup list
+lcch backup_config list
 
 # 恢复指定备份
-lcch backup restore claude_config_backup.1234567890
+lcch backup_config restore claude_config_backup.1234567890
 
 # 查看配置统计
 lcch config stats
@@ -116,6 +116,6 @@ lcch config stats
 - `lcch projects list --tree` 以树形结构显示项目层级关系
 - `lcch projects clean` 默认使用交互式选择，支持多选和二次确认
 - `--force` 会跳过所有确认直接删除，请谨慎使用
-- 清理前会自动创建备份，可通过 `lcch backup restore` 恢复
+- 清理前会自动创建备份，可通过 `lcch backup_config restore` 恢复
 - 备份文件存储在 `~/.lcch/backups/` 目录中
 - 备份文件名格式：`claude_config_backup.<timestamp>`
