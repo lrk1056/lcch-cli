@@ -51,6 +51,222 @@ const fs = __importStar(require("fs-extra"));
 const os = __importStar(require("os"));
 const scanner_1 = require("./scanner");
 const backup_1 = require("./backup");
+/**
+ * 打印项目会话历史（按有效/无效分类）
+ */
+async function printProjectSessions(config, result) {
+    const sessions = await (0, scanner_1.readSessionHistory)();
+    const sessionsByProject = (0, scanner_1.groupSessionsByProject)(sessions);
+    // 扫描孤立会话（有session但没有project）
+    const allSessionProjects = new Set(sessionsByProject.keys());
+    const configProjects = new Set([...result.validProjects, ...result.invalidProjects]);
+    const orphanedProjects = [];
+    for (const projectPath of allSessionProjects) {
+        if (!configProjects.has(projectPath)) {
+            orphanedProjects.push(projectPath);
+        }
+    }
+    // 按有效/无效分类
+    const validSet = new Set(result.validProjects);
+    // 打印有效项目的会话
+    if (result.validProjects.length > 0) {
+        console.log(chalk_1.default.green.bold(`\n✓ 有效项目 (${result.validProjects.length} 个):\n`));
+        const sortedValid = [...result.validProjects].sort();
+        for (const projectPath of sortedValid) {
+            const projectSessions = sessionsByProject.get(projectPath) || [];
+            printProjectSessionDetail(projectPath, true, projectSessions);
+        }
+    }
+    // 打印无效项目的会话
+    if (result.invalidProjects.length > 0) {
+        console.log(chalk_1.default.red.bold(`\n✗ 无效项目 (${result.invalidProjects.length} 个):\n`));
+        const sortedInvalid = [...result.invalidProjects].sort();
+        for (const projectPath of sortedInvalid) {
+            const projectSessions = sessionsByProject.get(projectPath) || [];
+            printProjectSessionDetail(projectPath, false, projectSessions);
+        }
+    }
+    // 打印孤立会话
+    if (orphanedProjects.length > 0) {
+        console.log(chalk_1.default.yellow.bold(`\n⚠ 孤立会话 (${orphanedProjects.length} 个 - 有记录但无配置):\n`));
+        const sortedOrphaned = orphanedProjects.sort();
+        for (const projectPath of sortedOrphaned) {
+            const projectSessions = sessionsByProject.get(projectPath) || [];
+            printProjectSessionDetail(projectPath, null, projectSessions);
+        }
+    }
+    // 汇总
+    console.log(chalk_1.default.bold('\n会话汇总:'));
+    console.log(`  ${chalk_1.default.green('有效项目')}: ${result.validProjects.length}`);
+    console.log(`  ${chalk_1.default.red('无效项目')}: ${result.invalidProjects.length}`);
+    console.log(`  ${chalk_1.default.yellow('孤立会话')}: ${orphanedProjects.length}`);
+    console.log(`  总计: ${result.totalCount + orphanedProjects.length}`);
+}
+/**
+ * 打印单个项目的会话详情
+ */
+function printProjectSessionDetail(projectPath, isValid, projectSessions) {
+    // 项目标题
+    let statusIcon;
+    let pathColor;
+    if (isValid === true) {
+        statusIcon = chalk_1.default.green('✓');
+        pathColor = chalk_1.default.white;
+    }
+    else if (isValid === false) {
+        statusIcon = chalk_1.default.red('✗');
+        pathColor = chalk_1.default.gray;
+    }
+    else {
+        statusIcon = chalk_1.default.yellow('⚠');
+        pathColor = chalk_1.default.yellow;
+    }
+    const sessionCount = projectSessions.length;
+    const countStr = sessionCount > 0 ? chalk_1.default.gray(`(${sessionCount} 条记录)`) : chalk_1.default.gray('(无记录)');
+    console.log(`${statusIcon} ${pathColor(chalk_1.default.bold(projectPath))} ${countStr}`);
+    // 显示会话记录（最多显示最近10条）
+    if (projectSessions.length > 0) {
+        const displaySessions = projectSessions.slice(0, 10);
+        for (let i = 0; i < displaySessions.length; i++) {
+            const session = displaySessions[i];
+            const isLast = i === displaySessions.length - 1;
+            const connector = isLast ? '└── ' : '├── ';
+            const timeStr = chalk_1.default.gray(`[${(0, scanner_1.formatRelativeTime)(session.timestamp)}]`);
+            const sessionIdStr = chalk_1.default.cyan(`[${session.sessionId}]`);
+            const content = (0, scanner_1.truncateText)(session.display || '(空)', 50);
+            console.log(`    ${connector}${timeStr} ${sessionIdStr} ${content}`);
+        }
+        // 如果还有更多，显示省略提示
+        if (projectSessions.length > 10) {
+            console.log(`    └── ${chalk_1.default.gray(`... 还有 ${projectSessions.length - 10} 条记录`)}`);
+        }
+    }
+    console.log();
+}
+/**
+ * 打印所有项目的 resume 历史（按有效/无效分类）
+ */
+async function printProjectResumes(config, result, allowDelete = false) {
+    const validSet = new Set(result.validProjects);
+    const allResumes = [];
+    // 收集所有项目的 resume 信息
+    for (const projectPath of [...result.validProjects, ...result.invalidProjects]) {
+        const resumes = await (0, scanner_1.getProjectResumeInfo)(projectPath);
+        if (resumes.length > 0) {
+            allResumes.push({
+                projectPath,
+                isValid: validSet.has(projectPath),
+                resumes,
+            });
+        }
+    }
+    if (allResumes.length === 0) {
+        console.log(chalk_1.default.yellow('\n没有找到任何 resume 记录'));
+        return;
+    }
+    // 按有效/无效分类显示
+    const validResumes = allResumes.filter(r => r.isValid);
+    const invalidResumes = allResumes.filter(r => !r.isValid);
+    const allResumeChoices = [];
+    // 打印有效项目的 resume
+    if (validResumes.length > 0) {
+        console.log(chalk_1.default.green.bold(`\n✓ 有效项目 (${validResumes.length} 个):\n`));
+        for (const { projectPath, resumes } of validResumes) {
+            console.log(`${chalk_1.default.green('✓')} ${chalk_1.default.bold(projectPath)} ${chalk_1.default.gray(`(${resumes.length} 个 resume)`)}`);
+            resumes.forEach((resume, index) => {
+                const isLast = index === resumes.length - 1;
+                const connector = isLast ? '└── ' : '├── ';
+                const sessionIdStr = chalk_1.default.cyan(`[${resume.sessionId}]`);
+                const createdStr = chalk_1.default.gray(`创建: ${(0, scanner_1.formatRelativeTime)(resume.createdAt.getTime())}`);
+                const lastActivityStr = chalk_1.default.gray(`最后活动: ${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())}`);
+                const messagesStr = chalk_1.default.yellow(`${resume.messageCount} 条消息`);
+                const compactStr = resume.compactCount > 0 ? chalk_1.default.magenta(` (${resume.compactCount} 次压缩)`) : '';
+                const sizeStr = chalk_1.default.gray((0, backup_1.formatFileSize)(resume.fileSize));
+                console.log(`    ${connector}${sessionIdStr}`);
+                console.log(`        ${createdStr} | ${lastActivityStr}`);
+                console.log(`        ${messagesStr}${compactStr} | ${sizeStr}`);
+                // 添加到删除选项
+                allResumeChoices.push({
+                    name: `${projectPath} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
+                    value: { projectPath, sessionId: resume.sessionId },
+                    checked: false,
+                });
+            });
+            console.log();
+        }
+    }
+    // 打印无效项目的 resume
+    if (invalidResumes.length > 0) {
+        console.log(chalk_1.default.red.bold(`\n✗ 无效项目 (${invalidResumes.length} 个):\n`));
+        for (const { projectPath, resumes } of invalidResumes) {
+            console.log(`${chalk_1.default.red('✗')} ${chalk_1.default.gray(chalk_1.default.bold(projectPath))} ${chalk_1.default.gray(`(${resumes.length} 个 resume)`)}`);
+            resumes.forEach((resume, index) => {
+                const isLast = index === resumes.length - 1;
+                const connector = isLast ? '└── ' : '├── ';
+                const sessionIdStr = chalk_1.default.cyan(`[${resume.sessionId}]`);
+                const createdStr = chalk_1.default.gray(`创建: ${(0, scanner_1.formatRelativeTime)(resume.createdAt.getTime())}`);
+                const lastActivityStr = chalk_1.default.gray(`最后活动: ${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())}`);
+                const messagesStr = chalk_1.default.yellow(`${resume.messageCount} 条消息`);
+                const compactStr = resume.compactCount > 0 ? chalk_1.default.magenta(` (${resume.compactCount} 次压缩)`) : '';
+                const sizeStr = chalk_1.default.gray((0, backup_1.formatFileSize)(resume.fileSize));
+                console.log(`    ${connector}${sessionIdStr}`);
+                console.log(`        ${createdStr} | ${lastActivityStr}`);
+                console.log(`        ${messagesStr}${compactStr} | ${sizeStr}`);
+                // 添加到删除选项（默认选中无效项目的 resume）
+                allResumeChoices.push({
+                    name: `${chalk_1.default.gray(projectPath)} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
+                    value: { projectPath, sessionId: resume.sessionId },
+                    checked: true,
+                });
+            });
+            console.log();
+        }
+    }
+    // 汇总
+    const totalResumes = allResumes.reduce((sum, r) => sum + r.resumes.length, 0);
+    console.log(chalk_1.default.bold('Resume 汇总:'));
+    console.log(`  ${chalk_1.default.green('有效项目')}: ${validResumes.length} 个项目, ${validResumes.reduce((sum, r) => sum + r.resumes.length, 0)} 个 resume`);
+    console.log(`  ${chalk_1.default.red('无效项目')}: ${invalidResumes.length} 个项目, ${invalidResumes.reduce((sum, r) => sum + r.resumes.length, 0)} 个 resume`);
+    console.log(`  总计: ${totalResumes} 个 resume`);
+    // 如果允许删除，提供删除功能
+    if (allowDelete && allResumeChoices.length > 0) {
+        console.log();
+        const { selectedResumes } = await inquirer_1.default.prompt([{
+                type: 'checkbox',
+                name: 'selectedResumes',
+                message: '选择要删除的 resume（空格选择，回车确认）:',
+                choices: allResumeChoices,
+                pageSize: 20,
+            }]);
+        if (selectedResumes.length === 0) {
+            console.log(chalk_1.default.yellow('未选择任何 resume，操作已取消'));
+            return;
+        }
+        const { confirm } = await inquirer_1.default.prompt([{
+                type: 'confirm',
+                name: 'confirm',
+                message: chalk_1.default.red(`确认删除选中的 ${selectedResumes.length} 个 resume？`),
+                default: false,
+            }]);
+        if (!confirm) {
+            console.log(chalk_1.default.yellow('操作已取消'));
+            return;
+        }
+        // 按项目分组删除
+        const deleteByProject = new Map();
+        for (const { projectPath, sessionId } of selectedResumes) {
+            const set = deleteByProject.get(projectPath) || new Set();
+            set.add(sessionId);
+            deleteByProject.set(projectPath, set);
+        }
+        let totalDeleted = 0;
+        for (const [projectPath, sessionIds] of deleteByProject) {
+            const deleted = await (0, scanner_1.deleteProjectResumes)(projectPath, sessionIds);
+            totalDeleted += deleted;
+        }
+        console.log(chalk_1.default.green(`✓ 成功删除 ${totalDeleted} 个 resume！`));
+    }
+}
 const version = '1.0.0';
 // ============================================================
 // 主程序配置
@@ -58,7 +274,7 @@ const version = '1.0.0';
 commander_1.program
     .name('lcch')
     .description('Claude Code Helper - 管理 Claude Code 配置的 CLI 工具')
-    .version(version, '-v, --version', '显示版本号')
+    .version(version, '--version', '显示版本号')
     .usage('<command> [options]')
     .addHelpText('after', `
 ${chalk_1.default.bold('示例:')}
@@ -97,12 +313,25 @@ projectsCmd
 projectsCmd
     .command('list')
     .description('列出所有项目')
-    .option('-v, --verbose', '显示详细信息', false)
-    .option('-t, --tree', '以树形结构显示', false)
+    .option('--verbose', '显示详细信息', false)
+    .option('--tree', '以树形结构显示', false)
+    .option('--sessions', '显示每个项目的会话历史', false)
+    .option('--resume', '显示每个项目的 resume 历史', false)
+    .option('--delete-resumes', '删除选中的 resume（需配合 --resume 使用）', false)
     .action(async (options) => {
     try {
         const config = await (0, scanner_1.readConfig)();
         const result = await (0, scanner_1.scanProjects)(config);
+        if (options.sessions) {
+            // 显示会话历史
+            await printProjectSessions(config, result);
+            return;
+        }
+        if (options.resume) {
+            // 显示 resume 历史
+            await printProjectResumes(config, result, options.deleteResumes);
+            return;
+        }
         if (options.tree) {
             // 树形结构显示
             console.log(chalk_1.default.bold(`\n共 ${result.totalCount} 个项目:\n`));
@@ -153,9 +382,9 @@ projectsCmd
 projectsCmd
     .command('clean')
     .description('清理无效项目')
-    .option('-d, --dry-run', '预览模式，不实际删除', false)
-    .option('-f, --force', '强制清理，不提示确认', false)
-    .option('-a, --all', '清理所有无效项目（默认行为）', false)
+    .option('--dry-run', '预览模式，不实际删除', false)
+    .option('--force', '强制清理，不提示确认', false)
+    .option('--all', '清理所有无效项目（默认行为）', false)
     .action(async (options) => {
     try {
         const config = await (0, scanner_1.readConfig)();
@@ -286,7 +515,7 @@ backupCmd
 backupCmd
     .command('restore [file]')
     .description('恢复配置备份')
-    .option('-f, --force', '强制恢复，不提示确认', false)
+    .option('--force', '强制恢复，不提示确认', false)
     .action(async (file, options) => {
     try {
         let backupPath;
@@ -456,6 +685,120 @@ configCmd
         if (config.firstStartTime) {
             console.log(`  首次启动:     ${(0, scanner_1.formatDate)(new Date(config.firstStartTime))}`);
         }
+    }
+    catch (error) {
+        console.error(chalk_1.default.red(`错误: ${error.message}`));
+        process.exit(1);
+    }
+});
+// ============================================================
+// project 子命令 - 单个项目管理
+// ============================================================
+const projectCmd = commander_1.program
+    .command('project <path>')
+    .description('管理单个 Claude Code 项目')
+    .option('--sessions', '显示该项目的所有会话', false)
+    .option('--delete-sessions', '删除选中的会话（需配合 --sessions 使用）', false)
+    .option('--resume', '显示该项目的 resume 历史记录', false)
+    .action(async (projectPath, options) => {
+    try {
+        const config = await (0, scanner_1.readConfig)();
+        // 标准化路径（处理 ~ 符号）
+        const expandedPath = projectPath.startsWith('~')
+            ? path.join(os.homedir(), projectPath.slice(1))
+            : projectPath;
+        const absolutePath = path.resolve(expandedPath);
+        // 检查路径是否存在
+        const isValid = await fs.pathExists(absolutePath);
+        // 获取项目的配置信息（如果存在）
+        const projectConfig = config.projects[absolutePath];
+        // 显示项目基本信息
+        console.log(chalk_1.default.bold('\n项目信息:'));
+        console.log(`  路径: ${absolutePath}`);
+        console.log(`  状态: ${isValid ? chalk_1.default.green('有效') : chalk_1.default.red('无效')}`);
+        if (projectConfig) {
+            console.log(`  最后会话: ${projectConfig.lastSessionId || 'N/A'}`);
+            console.log(`  花费: $${projectConfig.lastCost?.toFixed(4) || 0}`);
+        }
+        else {
+            console.log(`  配置状态: ${chalk_1.default.yellow('未在 claude.json 中注册')}`);
+        }
+        // 如果指定了 --resume，显示 resume 历史
+        if (options.resume) {
+            const resumeInfos = await (0, scanner_1.getProjectResumeInfo)(absolutePath);
+            console.log(chalk_1.default.bold(`\nResume 历史 (${resumeInfos.length} 个会话):\n`));
+            if (resumeInfos.length === 0) {
+                console.log(chalk_1.default.gray('  无 resume 记录'));
+            }
+            else {
+                resumeInfos.forEach((info, index) => {
+                    const isLast = index === resumeInfos.length - 1;
+                    const connector = isLast ? '└── ' : '├── ';
+                    const sessionIdStr = chalk_1.default.cyan(`[${info.sessionId}]`);
+                    const createdStr = chalk_1.default.gray(`创建: ${(0, scanner_1.formatRelativeTime)(info.createdAt.getTime())}`);
+                    const lastActivityStr = chalk_1.default.gray(`最后活动: ${(0, scanner_1.formatRelativeTime)(info.lastActivity.getTime())}`);
+                    const messagesStr = chalk_1.default.yellow(`${info.messageCount} 条消息`);
+                    const compactStr = info.compactCount > 0 ? chalk_1.default.magenta(` (${info.compactCount} 次压缩)`) : '';
+                    const sizeStr = chalk_1.default.gray((0, backup_1.formatFileSize)(info.fileSize));
+                    console.log(`  ${connector}${sessionIdStr}`);
+                    console.log(`      ${createdStr}`);
+                    console.log(`      ${lastActivityStr}`);
+                    console.log(`      ${messagesStr}${compactStr} | ${sizeStr}`);
+                });
+            }
+            console.log();
+        }
+        // 如果指定了 --sessions，显示会话历史
+        if (options.sessions) {
+            const sessions = await (0, scanner_1.readSessionHistory)();
+            const sessionsByProject = (0, scanner_1.groupSessionsByProject)(sessions);
+            const projectSessions = sessionsByProject.get(absolutePath) || [];
+            console.log(chalk_1.default.bold(`\n会话历史 (${projectSessions.length} 条):\n`));
+            if (projectSessions.length === 0) {
+                console.log(chalk_1.default.gray('  无会话记录'));
+                return;
+            }
+            // 显示所有会话
+            projectSessions.forEach((session, index) => {
+                const isLast = index === projectSessions.length - 1;
+                const connector = isLast ? '└── ' : '├── ';
+                const timeStr = chalk_1.default.gray(`[${(0, scanner_1.formatRelativeTime)(session.timestamp)}]`);
+                const sessionIdStr = chalk_1.default.cyan(`[${session.sessionId}]`);
+                const content = (0, scanner_1.truncateText)(session.display || '(空)', 50);
+                console.log(`  ${connector}${timeStr} ${sessionIdStr} ${content}`);
+            });
+            // 如果指定了 --delete-sessions，删除选中的会话
+            if (options.deleteSessions) {
+                console.log();
+                const { selectedSessions } = await inquirer_1.default.prompt([{
+                        type: 'checkbox',
+                        name: 'selectedSessions',
+                        message: '选择要删除的会话（空格选择，回车确认）:',
+                        choices: projectSessions.map(s => ({
+                            name: `[${(0, scanner_1.formatRelativeTime)(s.timestamp)}] ${(0, scanner_1.truncateText)(s.display || '(空)', 40)}`,
+                            value: s.sessionId,
+                        })),
+                        pageSize: 20,
+                    }]);
+                if (selectedSessions.length === 0) {
+                    console.log(chalk_1.default.yellow('未选择任何会话，操作已取消'));
+                    return;
+                }
+                const { confirm } = await inquirer_1.default.prompt([{
+                        type: 'confirm',
+                        name: 'confirm',
+                        message: chalk_1.default.red(`确认删除选中的 ${selectedSessions.length} 条会话记录？`),
+                        default: false,
+                    }]);
+                if (!confirm) {
+                    console.log(chalk_1.default.yellow('操作已取消'));
+                    return;
+                }
+                const deletedCount = await (0, scanner_1.deleteSessions)(new Set(selectedSessions));
+                console.log(chalk_1.default.green(`✓ 成功删除 ${deletedCount} 条会话记录！`));
+            }
+        }
+        console.log();
     }
     catch (error) {
         console.error(chalk_1.default.red(`错误: ${error.message}`));

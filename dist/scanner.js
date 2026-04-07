@@ -48,6 +48,13 @@ exports.removeProjects = removeProjects;
 exports.buildProjectTree = buildProjectTree;
 exports.printProjectTree = printProjectTree;
 exports.formatDate = formatDate;
+exports.formatRelativeTime = formatRelativeTime;
+exports.readSessionHistory = readSessionHistory;
+exports.deleteSessions = deleteSessions;
+exports.groupSessionsByProject = groupSessionsByProject;
+exports.truncateText = truncateText;
+exports.getProjectResumeInfo = getProjectResumeInfo;
+exports.deleteProjectResumes = deleteProjectResumes;
 const fs = __importStar(require("fs-extra"));
 const path = __importStar(require("path"));
 const os = __importStar(require("os"));
@@ -191,5 +198,207 @@ function formatDate(date) {
         minute: '2-digit',
         second: '2-digit',
     });
+}
+/**
+ * 格式化相对时间（如：2小时前）
+ */
+function formatRelativeTime(timestamp) {
+    const now = Date.now();
+    const diff = now - timestamp;
+    const minute = 60 * 1000;
+    const hour = 60 * minute;
+    const day = 24 * hour;
+    if (diff < minute) {
+        return '刚刚';
+    }
+    else if (diff < hour) {
+        return `${Math.floor(diff / minute)}分钟前`;
+    }
+    else if (diff < day) {
+        return `${Math.floor(diff / hour)}小时前`;
+    }
+    else if (diff < 7 * day) {
+        return `${Math.floor(diff / day)}天前`;
+    }
+    else {
+        return formatDate(new Date(timestamp));
+    }
+}
+/**
+ * 读取会话历史
+ */
+async function readSessionHistory() {
+    const historyPath = path.join(os.homedir(), '.claude', 'history.jsonl');
+    if (!await fs.pathExists(historyPath)) {
+        return [];
+    }
+    const content = await fs.readFile(historyPath, 'utf-8');
+    const lines = content.trim().split('\n').filter(line => line.trim());
+    const sessions = [];
+    for (const line of lines) {
+        try {
+            const record = JSON.parse(line);
+            if (record.project && record.sessionId) {
+                sessions.push({
+                    display: record.display || '',
+                    timestamp: record.timestamp || 0,
+                    project: record.project,
+                    sessionId: record.sessionId,
+                });
+            }
+        }
+        catch {
+            // 忽略解析失败的行
+        }
+    }
+    return sessions;
+}
+/**
+ * 删除指定会话
+ * @param sessionIds 要删除的会话ID列表
+ * @returns 实际删除的会话数量
+ */
+async function deleteSessions(sessionIds) {
+    const historyPath = path.join(os.homedir(), '.claude', 'history.jsonl');
+    if (!await fs.pathExists(historyPath)) {
+        return 0;
+    }
+    const content = await fs.readFile(historyPath, 'utf-8');
+    const lines = content.trim().split('\n').filter(line => line.trim());
+    const remainingLines = [];
+    let deletedCount = 0;
+    for (const line of lines) {
+        try {
+            const record = JSON.parse(line);
+            if (record.sessionId && sessionIds.has(record.sessionId)) {
+                deletedCount++;
+            }
+            else {
+                remainingLines.push(line);
+            }
+        }
+        catch {
+            // 保留解析失败的行
+            remainingLines.push(line);
+        }
+    }
+    // 写回文件
+    await fs.writeFile(historyPath, remainingLines.join('\n') + (remainingLines.length > 0 ? '\n' : ''));
+    return deletedCount;
+}
+/**
+ * 按项目分组会话
+ */
+function groupSessionsByProject(sessions) {
+    const groups = new Map();
+    for (const session of sessions) {
+        const list = groups.get(session.project) || [];
+        list.push(session);
+        groups.set(session.project, list);
+    }
+    // 对每个项目的会话按时间倒序排列
+    for (const [projectPath, list] of groups) {
+        list.sort((a, b) => b.timestamp - a.timestamp);
+        groups.set(projectPath, list);
+    }
+    return groups;
+}
+/**
+ * 截断文本到指定长度
+ */
+function truncateText(text, maxLength) {
+    if (text.length <= maxLength) {
+        return text;
+    }
+    return text.substring(0, maxLength - 3) + '...';
+}
+/**
+ * 获取项目的 resume 信息
+ * 扫描 ~/.claude/projects/<project-path>/<session-id>.jsonl 文件
+ */
+async function getProjectResumeInfo(projectPath) {
+    const projectsDir = path.join(os.homedir(), '.claude', 'projects');
+    // 将项目路径转换为目录名（Claude Code 使用的格式）
+    // 例如: /Users/lrk/workspace/project -> -Users-lrk-workspace-project
+    const normalizedPath = projectPath.replace(/\//g, '-');
+    const projectDir = path.join(projectsDir, normalizedPath);
+    if (!await fs.pathExists(projectDir)) {
+        return [];
+    }
+    const entries = await fs.readdir(projectDir, { withFileTypes: true });
+    const resumeInfos = [];
+    for (const entry of entries) {
+        // 只处理 .jsonl 文件
+        if (!entry.isFile() || !entry.name.endsWith('.jsonl')) {
+            continue;
+        }
+        const sessionId = entry.name.replace('.jsonl', '');
+        const filePath = path.join(projectDir, entry.name);
+        const stats = await fs.stat(filePath);
+        // 读取文件内容统计信息
+        const content = await fs.readFile(filePath, 'utf-8');
+        const lines = content.trim().split('\n').filter(line => line.trim());
+        let messageCount = 0;
+        let compactCount = 0;
+        let lastActivity = stats.mtime;
+        for (const line of lines) {
+            try {
+                const record = JSON.parse(line);
+                messageCount++;
+                // 检测 compact_boundary 记录
+                if (record.subtype === 'compact_boundary' || record.type === 'compact_boundary') {
+                    compactCount++;
+                }
+                // 获取最后活动时间
+                if (record.timestamp) {
+                    const recordTime = new Date(record.timestamp);
+                    if (recordTime > lastActivity) {
+                        lastActivity = recordTime;
+                    }
+                }
+            }
+            catch {
+                // 忽略解析失败的行
+            }
+        }
+        resumeInfos.push({
+            sessionId,
+            createdAt: stats.birthtime || stats.ctime,
+            messageCount,
+            compactCount,
+            lastActivity,
+            fileSize: stats.size,
+        });
+    }
+    // 按最后活动时间倒序排列
+    return resumeInfos.sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime());
+}
+/**
+ * 删除指定 resume 会话文件
+ * @param projectPath 项目路径
+ * @param sessionIds 要删除的会话ID列表
+ * @returns 实际删除的文件数量
+ */
+async function deleteProjectResumes(projectPath, sessionIds) {
+    const projectsDir = path.join(os.homedir(), '.claude', 'projects');
+    const normalizedPath = projectPath.replace(/\//g, '-');
+    const projectDir = path.join(projectsDir, normalizedPath);
+    if (!await fs.pathExists(projectDir)) {
+        return 0;
+    }
+    let deletedCount = 0;
+    for (const sessionId of sessionIds) {
+        const filePath = path.join(projectDir, `${sessionId}.jsonl`);
+        if (await fs.pathExists(filePath)) {
+            await fs.remove(filePath);
+            deletedCount++;
+        }
+    }
+    // 如果目录为空，删除目录
+    const remainingFiles = await fs.readdir(projectDir);
+    if (remainingFiles.length === 0) {
+        await fs.remove(projectDir);
+    }
+    return deletedCount;
 }
 //# sourceMappingURL=scanner.js.map
