@@ -24,6 +24,49 @@ export declare function readConfig(): Promise<ClaudeConfig>;
  */
 export declare function writeConfig(config: ClaudeConfig): Promise<void>;
 /**
+ * 获取 Claude settings 文件路径（全局）
+ */
+export declare function getSettingsPath(): string;
+/**
+ * 获取项目级 settings 文件路径
+ */
+export declare function getProjectSettingsPath(projectPath: string): string;
+/**
+ * 读取指定路径的 settings 文件
+ */
+export declare function readSettingsAt(settingsPath: string): Promise<Record<string, unknown> | null>;
+/**
+ * 读取 Claude settings 文件（全局）
+ */
+export declare function readSettings(): Promise<Record<string, unknown> | null>;
+/**
+ * Hook 信息（带作用范围）
+ */
+export interface HookInfo {
+    event: string;
+    matcher?: string;
+    type: string;
+    command?: string;
+    index: number;
+    scope: 'global' | 'project';
+    projectPath?: string;
+}
+/**
+ * 获取所有 hooks（全局 + 项目级）
+ */
+export declare function getAllHooksWithScope(config: ClaudeConfig): Promise<HookInfo[]>;
+/**
+ * 按作用范围分组 hooks
+ */
+export declare function groupHooksByScope(hooks: HookInfo[]): {
+    global: HookInfo[];
+    project: Map<string, HookInfo[]>;
+};
+/**
+ * 按事件分组 hooks
+ */
+export declare function groupHooksByEvent(hooks: HookInfo[]): Map<string, HookInfo[]>;
+/**
  * 扫描项目，检查路径是否存在
  */
 export declare function scanProjects(config: ClaudeConfig): Promise<ScanResult>;
@@ -92,4 +135,74 @@ export declare function getProjectResumeInfo(projectPath: string): Promise<Resum
  * @returns 实际删除的文件数量
  */
 export declare function deleteProjectResumes(projectPath: string, sessionIds: Set<string>): Promise<number>;
+export interface McpServerInfo {
+    name: string;
+    config: Record<string, unknown>;
+    scope: 'global' | 'project';
+    projectPath?: string;
+}
+/**
+ * 获取所有 MCP 服务器信息
+ */
+export declare function getAllMcpServers(config: ClaudeConfig): McpServerInfo[];
+/**
+ * 按范围分组 MCP 服务器
+ */
+export declare function groupMcpServersByScope(mcpServers: McpServerInfo[]): {
+    global: McpServerInfo[];
+    project: Map<string, McpServerInfo[]>;
+};
+export interface SessionStatsByCategory {
+    valid: number;
+    invalid: number;
+    orphaned: number;
+}
+export interface ResumeStatsByCategory {
+    valid: number;
+    invalid: number;
+    orphaned: number;
+}
+/**
+ * 获取全局统计信息
+ */
+export interface GlobalStats {
+    totalSessionHistory: number;
+    sessionHistoryByCategory: SessionStatsByCategory;
+    totalResumeSessions: number;
+    resumeSessionsByCategory: ResumeStatsByCategory;
+    totalCost: number;
+    avgCostPerProject: number;
+    costByCategory: {
+        valid: number;
+        invalid: number;
+    };
+    totalInputTokens: number;
+    totalOutputTokens: number;
+    totalCacheCreationTokens: number;
+    totalCacheReadTokens: number;
+    totalToolUsage: number;
+    totalSkillUsage: number;
+    toolDetails: Array<{
+        name: string;
+        count: number;
+        lastUsedAt: number;
+    }>;
+    skillDetails: Array<{
+        name: string;
+        count: number;
+        lastUsedAt: number;
+    }>;
+    usageDays: number;
+    lastActivity?: Date;
+    totalGithubRepos: number;
+    companionInfo?: {
+        name: string;
+        personality: string;
+        hatchedAt: Date;
+    };
+}
+/**
+ * 计算全局统计信息
+ */
+export declare function calculateGlobalStats(config: ClaudeConfig): Promise<GlobalStats>;
 //# sourceMappingURL=scanner.d.ts.map

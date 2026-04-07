@@ -48,6 +48,170 @@ export async function writeConfig(config: ClaudeConfig): Promise<void> {
 }
 
 /**
+ * 获取 Claude settings 文件路径（全局）
+ */
+export function getSettingsPath(): string {
+  return path.join(os.homedir(), '.claude', 'settings.json');
+}
+
+/**
+ * 获取项目级 settings 文件路径
+ */
+export function getProjectSettingsPath(projectPath: string): string {
+  return path.join(projectPath, '.claude', 'settings.json');
+}
+
+/**
+ * 读取指定路径的 settings 文件
+ */
+export async function readSettingsAt(settingsPath: string): Promise<Record<string, unknown> | null> {
+  if (!await fs.pathExists(settingsPath)) {
+    return null;
+  }
+
+  const content = await fs.readFile(settingsPath, 'utf-8');
+  return JSON.parse(content) as Record<string, unknown>;
+}
+
+/**
+ * 读取 Claude settings 文件（全局）
+ */
+export async function readSettings(): Promise<Record<string, unknown> | null> {
+  const settingsPath = getSettingsPath();
+  return readSettingsAt(settingsPath);
+}
+
+/**
+ * Hook 信息（带作用范围）
+ */
+export interface HookInfo {
+  event: string;
+  matcher?: string;
+  type: string;
+  command?: string;
+  index: number;
+  scope: 'global' | 'project';
+  projectPath?: string;
+}
+
+/**
+ * 获取所有 hooks（全局 + 项目级）
+ */
+export async function getAllHooksWithScope(config: ClaudeConfig): Promise<HookInfo[]> {
+  const hookInfos: HookInfo[] = [];
+
+  // 读取全局 hooks
+  const globalSettings = await readSettings();
+  if (globalSettings && globalSettings.hooks) {
+    const hooks = globalSettings.hooks as Record<string, Array<{
+      matcher?: string;
+      hooks: Array<{
+        type: string;
+        command?: string;
+      }>;
+    }>>;
+
+    for (const [event, hookList] of Object.entries(hooks)) {
+      if (!Array.isArray(hookList)) continue;
+
+      for (let i = 0; i < hookList.length; i++) {
+        const hookGroup = hookList[i];
+        if (!hookGroup.hooks || !Array.isArray(hookGroup.hooks)) continue;
+
+        for (const hook of hookGroup.hooks) {
+          hookInfos.push({
+            event,
+            matcher: hookGroup.matcher,
+            type: hook.type,
+            command: hook.command,
+            index: i,
+            scope: 'global',
+          });
+        }
+      }
+    }
+  }
+
+  // 读取项目级 hooks
+  for (const projectPath of Object.keys(config.projects)) {
+    const expandedPath = projectPath.replace(/^~/, os.homedir());
+    const projectSettingsPath = getProjectSettingsPath(expandedPath);
+    const projectSettings = await readSettingsAt(projectSettingsPath);
+
+    if (projectSettings && projectSettings.hooks) {
+      const hooks = projectSettings.hooks as Record<string, Array<{
+        matcher?: string;
+        hooks: Array<{
+          type: string;
+          command?: string;
+        }>;
+      }>>;
+
+      for (const [event, hookList] of Object.entries(hooks)) {
+        if (!Array.isArray(hookList)) continue;
+
+        for (let i = 0; i < hookList.length; i++) {
+          const hookGroup = hookList[i];
+          if (!hookGroup.hooks || !Array.isArray(hookGroup.hooks)) continue;
+
+          for (const hook of hookGroup.hooks) {
+            hookInfos.push({
+              event,
+              matcher: hookGroup.matcher,
+              type: hook.type,
+              command: hook.command,
+              index: i,
+              scope: 'project',
+              projectPath,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return hookInfos;
+}
+
+/**
+ * 按作用范围分组 hooks
+ */
+export function groupHooksByScope(hooks: HookInfo[]): {
+  global: HookInfo[];
+  project: Map<string, HookInfo[]>;
+} {
+  const global: HookInfo[] = [];
+  const project = new Map<string, HookInfo[]>();
+
+  for (const hook of hooks) {
+    if (hook.scope === 'global') {
+      global.push(hook);
+    } else if (hook.scope === 'project' && hook.projectPath) {
+      const list = project.get(hook.projectPath) || [];
+      list.push(hook);
+      project.set(hook.projectPath, list);
+    }
+  }
+
+  return { global, project };
+}
+
+/**
+ * 按事件分组 hooks
+ */
+export function groupHooksByEvent(hooks: HookInfo[]): Map<string, HookInfo[]> {
+  const groups = new Map<string, HookInfo[]>();
+
+  for (const hook of hooks) {
+    const list = groups.get(hook.event) || [];
+    list.push(hook);
+    groups.set(hook.event, list);
+  }
+
+  return groups;
+}
+
+/**
  * 扫描项目，检查路径是否存在
  */
 export async function scanProjects(config: ClaudeConfig): Promise<ScanResult> {
@@ -423,4 +587,314 @@ export async function deleteProjectResumes(projectPath: string, sessionIds: Set<
   }
 
   return deletedCount;
+}
+
+export interface McpServerInfo {
+  name: string;
+  config: Record<string, unknown>;
+  scope: 'global' | 'project';
+  projectPath?: string;
+}
+
+/**
+ * 获取所有 MCP 服务器信息
+ */
+export function getAllMcpServers(config: ClaudeConfig): McpServerInfo[] {
+  const mcpServers: McpServerInfo[] = [];
+
+  // 全局 MCP 服务器
+  if (config.mcpServers) {
+    for (const [name, serverConfig] of Object.entries(config.mcpServers)) {
+      mcpServers.push({
+        name,
+        config: serverConfig as Record<string, unknown>,
+        scope: 'global',
+      });
+    }
+  }
+
+  // 项目级 MCP 服务器
+  for (const [projectPath, projectConfig] of Object.entries(config.projects)) {
+    if (projectConfig.mcpServers) {
+      for (const [name, serverConfig] of Object.entries(projectConfig.mcpServers)) {
+        mcpServers.push({
+          name,
+          config: serverConfig as Record<string, unknown>,
+          scope: 'project',
+          projectPath,
+        });
+      }
+    }
+  }
+
+  return mcpServers;
+}
+
+/**
+ * 按范围分组 MCP 服务器
+ */
+export function groupMcpServersByScope(mcpServers: McpServerInfo[]): {
+  global: McpServerInfo[];
+  project: Map<string, McpServerInfo[]>;
+} {
+  const global: McpServerInfo[] = [];
+  const project = new Map<string, McpServerInfo[]>();
+
+  for (const server of mcpServers) {
+    if (server.scope === 'global') {
+      global.push(server);
+    } else if (server.scope === 'project' && server.projectPath) {
+      const list = project.get(server.projectPath) || [];
+      list.push(server);
+      project.set(server.projectPath, list);
+    }
+  }
+
+  return { global, project };
+}
+
+export interface SessionStatsByCategory {
+  valid: number;
+  invalid: number;
+  orphaned: number;
+}
+
+export interface ResumeStatsByCategory {
+  valid: number;
+  invalid: number;
+  orphaned: number;
+}
+
+/**
+ * 获取全局统计信息
+ */
+export interface GlobalStats {
+  // 会话统计（总计和分类）
+  totalSessionHistory: number;
+  sessionHistoryByCategory: SessionStatsByCategory;
+  totalResumeSessions: number;
+  resumeSessionsByCategory: ResumeStatsByCategory;
+
+  // 费用统计
+  totalCost: number;
+  avgCostPerProject: number;
+  costByCategory: {
+    valid: number;
+    invalid: number;
+  };
+
+  // Token 统计
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCacheCreationTokens: number;
+  totalCacheReadTokens: number;
+
+  // 工具统计
+  totalToolUsage: number;
+  totalSkillUsage: number;
+  toolDetails: Array<{ name: string; count: number; lastUsedAt: number }>;
+  skillDetails: Array<{ name: string; count: number; lastUsedAt: number }>;
+
+  // 时间统计
+  usageDays: number;
+  lastActivity?: Date;
+
+  // GitHub 统计
+  totalGithubRepos: number;
+
+  // 其他
+  companionInfo?: {
+    name: string;
+    personality: string;
+    hatchedAt: Date;
+  };
+}
+
+/**
+ * 计算全局统计信息
+ */
+export async function calculateGlobalStats(config: ClaudeConfig): Promise<GlobalStats> {
+  // 获取配置中的所有项目路径
+  const configProjects = new Set(Object.keys(config.projects));
+
+  // 会话历史统计
+  const sessions = await readSessionHistory();
+  const totalSessionHistory = sessions.length;
+
+  // 按项目状态分类统计会话历史
+  const sessionHistoryByCategory: SessionStatsByCategory = {
+    valid: 0,
+    invalid: 0,
+    orphaned: 0,
+  };
+
+  for (const session of sessions) {
+    const projectPath = session.project;
+    if (!projectPath) {
+      sessionHistoryByCategory.orphaned++;
+      continue;
+    }
+
+    if (configProjects.has(projectPath)) {
+      // 项目在配置中，需要检查路径是否有效
+      const expandedPath = projectPath.replace(/^~/, os.homedir());
+      if (await fs.pathExists(expandedPath)) {
+        sessionHistoryByCategory.valid++;
+      } else {
+        sessionHistoryByCategory.invalid++;
+      }
+    } else {
+      // 项目不在配置中（孤立会话）
+      sessionHistoryByCategory.orphaned++;
+    }
+  }
+
+  // Resume 会话统计
+  let totalResumeSessions = 0;
+  const resumeSessionsByCategory: ResumeStatsByCategory = {
+    valid: 0,
+    invalid: 0,
+    orphaned: 0,
+  };
+
+  const projectsDir = path.join(os.homedir(), '.claude', 'projects');
+  if (await fs.pathExists(projectsDir)) {
+    const projectDirs = await fs.readdir(projectsDir, { withFileTypes: true });
+    for (const dir of projectDirs) {
+      if (dir.isDirectory()) {
+        // 将目录名还原为项目路径（Claude 使用 - 替换 /）
+        // 例如: -Users-lrk-workspace-project -> /Users/lrk/workspace/project
+        const normalizedPath = dir.name.replace(/-/g, '/');
+        // 检查是否是有效项目
+        let category: 'valid' | 'invalid' | 'orphaned';
+        if (configProjects.has(normalizedPath)) {
+          if (await fs.pathExists(normalizedPath)) {
+            category = 'valid';
+          } else {
+            category = 'invalid';
+          }
+        } else {
+          category = 'orphaned';
+        }
+
+        const projectDir = path.join(projectsDir, dir.name);
+        const files = await fs.readdir(projectDir);
+        const resumeCount = files.filter(f => f.endsWith('.jsonl')).length;
+        totalResumeSessions += resumeCount;
+        resumeSessionsByCategory[category] += resumeCount;
+      }
+    }
+  }
+
+  // 费用统计（按项目状态分类）
+  let totalCost = 0;
+  let validCost = 0;
+  let invalidCost = 0;
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let totalCacheCreationTokens = 0;
+  let totalCacheReadTokens = 0;
+  let lastActivity: Date | undefined;
+
+  for (const [projectPath, projectConfig] of Object.entries(config.projects)) {
+    const cost = projectConfig.lastCost || 0;
+    totalCost += cost;
+
+    // 判断项目状态并累加到相应分类
+    const expandedPath = projectPath.replace(/^~/, os.homedir());
+    if (await fs.pathExists(expandedPath)) {
+      validCost += cost;
+    } else {
+      invalidCost += cost;
+    }
+
+    totalInputTokens += projectConfig.lastTotalInputTokens || 0;
+    totalOutputTokens += projectConfig.lastTotalOutputTokens || 0;
+    totalCacheCreationTokens += projectConfig.lastTotalCacheCreationInputTokens || 0;
+    totalCacheReadTokens += projectConfig.lastTotalCacheReadInputTokens || 0;
+
+    // 获取最后活动时间
+    const metrics = projectConfig.lastSessionMetrics as Record<string, unknown> | undefined;
+    if (metrics?.timestamp) {
+      const activityTime = new Date(metrics.timestamp as string);
+      if (!lastActivity || activityTime > lastActivity) {
+        lastActivity = activityTime;
+      }
+    }
+  }
+
+  const projectCount = Object.keys(config.projects).length;
+
+  // 工具使用统计
+  const toolUsage = config.toolUsage || {};
+  const totalToolUsage = Object.values(toolUsage).reduce(
+    (sum, usage) => sum + (usage.usageCount || 0), 0
+  );
+  const toolDetails = Object.entries(toolUsage)
+    .map(([name, usage]) => ({
+      name,
+      count: usage.usageCount || 0,
+      lastUsedAt: usage.lastUsedAt || 0,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  const skillUsage = config.skillUsage || {};
+  const totalSkillUsage = Object.values(skillUsage).reduce(
+    (sum, usage) => sum + (usage.usageCount || 0), 0
+  );
+  const skillDetails = Object.entries(skillUsage)
+    .map(([name, usage]) => ({
+      name,
+      count: usage.usageCount || 0,
+      lastUsedAt: usage.lastUsedAt || 0,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  // 时间统计
+  let usageDays = 0;
+  if (config.firstStartTime) {
+    const firstStart = new Date(config.firstStartTime);
+    const now = new Date();
+    usageDays = Math.floor((now.getTime() - firstStart.getTime()) / (1000 * 60 * 60 * 24));
+  }
+
+  // GitHub 统计
+  const totalGithubRepos = Object.values(config.githubRepoPaths || {}).reduce(
+    (sum, repos) => sum + repos.length, 0
+  );
+
+  // Companion 信息
+  let companionInfo: GlobalStats['companionInfo'] | undefined;
+  if (config.companion) {
+    companionInfo = {
+      name: config.companion.name,
+      personality: config.companion.personality,
+      hatchedAt: new Date(config.companion.hatchedAt),
+    };
+  }
+
+  return {
+    totalSessionHistory,
+    sessionHistoryByCategory,
+    totalResumeSessions,
+    resumeSessionsByCategory,
+    totalCost,
+    avgCostPerProject: projectCount > 0 ? totalCost / projectCount : 0,
+    costByCategory: {
+      valid: validCost,
+      invalid: invalidCost,
+    },
+    totalInputTokens,
+    totalOutputTokens,
+    totalCacheCreationTokens,
+    totalCacheReadTokens,
+    totalToolUsage,
+    totalSkillUsage,
+    toolDetails,
+    skillDetails,
+    usageDays,
+    lastActivity,
+    totalGithubRepos,
+    companionInfo,
+  };
 }

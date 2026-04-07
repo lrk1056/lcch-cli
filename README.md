@@ -41,12 +41,6 @@ lcch projects list --resume
 # 删除选中的 resume（需配合 --resume 使用）
 lcch projects list --resume --delete-resumes
 
-# 扫描无效项目
-lcch projects scan
-
-# 预览清理（不实际删除）
-lcch projects clean --dry-run
-
 # 交互式选择删除（支持多选，二次确认）
 lcch projects clean
 
@@ -100,15 +94,41 @@ lcch backup_config delete
 lcch backup_config delete claude_config_backup.1234567890
 ```
 
+### MCP 服务器管理
+
+```bash
+# 列出所有 MCP 服务器（按全局/项目级分类显示）
+lcch mcp list
+```
+
+### Hooks 管理
+
+```bash
+# 列出所有 hooks（按全局/项目级分类显示）
+lcch hooks list
+```
+
 ### 配置信息
 
 ```bash
 # 显示配置文件路径
 lcch config path
 
-# 显示配置统计
+# 显示详细统计信息
 lcch config stats
 ```
+
+`lcch config stats` 输出内容包括：
+- 📁 **项目**: 总数、有效/无效数量、MCP 服务器数
+- 💬 **会话**: 历史会话数、Resume 会话数（均按有效项目✓、无效项目✗、无头项目⚠分类）、启动次数
+- 💰 **费用**: 总花费、平均每项目花费、按有效/无效项目分类费用
+- 🔢 **Token**: 输入/输出/缓存创建/缓存读取 Tokens
+- 🛠️ **工具**: 工具调用次数、具体工具使用详情（前10个）
+- ✨ **Skill**: Skill 使用次数、具体 Skill 使用详情（前10个）
+- 🔗 **GitHub**: 关联仓库数
+- ⏱️ **时间**: 使用天数、首次启动时间、最后活动时间
+- 👤 **用户**: 用户 ID、安装方式
+- 🥚 **AI 伴侣**: 名字、性格、孵化时间（如果有）
 
 ## 示例
 
@@ -123,15 +143,11 @@ lcch projects list --sessions
 lcch projects list --resume
 lcch projects list --resume --delete-resumes
 
-# 扫描并选择性清理无效项目
-lcch projects scan
-lcch projects clean             # 交互式选择，二次确认
+# 交互式选择清理无效项目
+lcch projects clean
 
 # 删除所有无效项目（带确认）
 lcch projects clean --all
-
-# 预览清理效果
-lcch projects clean --dry-run
 
 # 查看单个项目信息
 lcch project /Users/lrk/workspace/my-project
@@ -154,6 +170,12 @@ lcch backup_config restore claude_config_backup.1234567890
 # 删除指定备份
 lcch backup_config delete claude_config_backup.1234567890
 
+# 列出所有 MCP 服务器
+lcch mcp list
+
+# 列出所有 hooks
+lcch hooks list
+
 # 查看配置统计
 lcch config stats
 ```
@@ -169,3 +191,5 @@ lcch config stats
 - 备份文件存储在 `~/.lcch/backups/` 目录中
 - 备份文件名格式：`claude_config_backup.<timestamp>`
 - `lcch project <path>` 支持相对路径和 `~` 符号（如 `lcch project ~/workspace/project`）
+- `lcch mcp list` 按全局/项目级分类显示 MCP 服务器
+- `lcch hooks list` 按全局/项目级分类显示 hooks

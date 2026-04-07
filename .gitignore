@@ -33,5 +33,6 @@ temp/
 # Package lock
 package-lock.json
 
-# Claude Code config
+# Claude Code
 CLAUDE.md
+.claude/

@@ -30,6 +30,11 @@ import {
   deleteSessions,
   getProjectResumeInfo,
   deleteProjectResumes,
+  calculateGlobalStats,
+  getAllMcpServers,
+  groupMcpServersByScope,
+  getAllHooksWithScope,
+  groupHooksByScope,
 } from './scanner';
 import {
   createBackup,
@@ -321,12 +326,13 @@ program
   .usage('<command> [options]')
   .addHelpText('after', `
 ${chalk.bold('示例:')}
-  ${chalk.cyan('lcch projects scan')}           扫描无效项目
   ${chalk.cyan('lcch projects clean')}          清理无效项目
   ${chalk.cyan('lcch projects list')}           列出所有项目
   ${chalk.cyan('lcch backup_config list')}       列出备份
   ${chalk.cyan('lcch backup_config create')}     手动创建备份
   ${chalk.cyan('lcch config path')}             显示配置文件路径
+  ${chalk.cyan('lcch mcp list')}                列出所有 MCP 服务器
+  ${chalk.cyan('lcch hooks list')}              列出所有 hooks
 `);
 
 // ============================================================
@@ -335,28 +341,6 @@ ${chalk.bold('示例:')}
 const projectsCmd = program
   .command('projects')
   .description('管理 Claude Code 项目');
-
-// lcch projects scan - 扫描无效项目
-projectsCmd
-  .command('scan')
-  .description('扫描并显示无效项目')
-  .action(async () => {
-    try {
-      const spinner = createSpinner('正在扫描项目...');
-      spinner.start();
-
-      const config = await readConfig();
-      const result = await scanProjects(config);
-
-      spinner.stop();
-
-      printScanResult(result);
-
-    } catch (error) {
-      console.error(chalk.red(`错误: ${(error as Error).message}`));
-      process.exit(1);
-    }
-  });
 
 // lcch projects list - 列出所有项目
 projectsCmd
@@ -441,7 +425,6 @@ projectsCmd
 projectsCmd
   .command('clean')
   .description('清理无效项目')
-  .option('--dry-run', '预览模式，不实际删除', false)
   .option('--force', '强制清理，不提示确认', false)
   .option('--all', '清理所有无效项目（默认行为）', false)
   .action(async (options) => {
@@ -455,11 +438,6 @@ projectsCmd
       }
 
       printScanResult(result);
-
-      if (options.dryRun) {
-        console.log(chalk.yellow('\n【预览模式】以上项目将被删除（实际未执行）'));
-        return;
-      }
 
       let projectsToDelete: string[];
 
@@ -743,6 +721,118 @@ backupCmd
   });
 
 // ============================================================
+// hooks 子命令 - Hooks 管理
+// ============================================================
+const hooksCmd = program
+  .command('hooks')
+  .description('管理 Claude Code Hooks');
+
+// lcch hooks list - 列出所有 hooks
+hooksCmd
+  .command('list')
+  .description('列出所有 hooks')
+  .action(async () => {
+    try {
+      const config = await readConfig();
+      const hooks = await getAllHooksWithScope(config);
+
+      if (hooks.length === 0) {
+        console.log(chalk.yellow('\n没有找到任何 hooks'));
+        return;
+      }
+
+      const { global, project } = groupHooksByScope(hooks);
+
+      console.log(chalk.bold(`\n共 ${hooks.length} 个 hooks:\n`));
+
+      // 显示全局 hooks
+      if (global.length > 0) {
+        const globalByEvent = new Map<string, typeof global>();
+        for (const hook of global) {
+          const list = globalByEvent.get(hook.event) || [];
+          list.push(hook);
+          globalByEvent.set(hook.event, list);
+        }
+
+        console.log(chalk.blue.bold('🌍 全局 Hooks:\n'));
+
+        for (const [event, eventHooks] of globalByEvent) {
+          console.log(chalk.blue.bold(`  📌 ${event}`));
+          console.log(chalk.gray(`     (${eventHooks.length} 个 hook)\n`));
+
+          for (let i = 0; i < eventHooks.length; i++) {
+            const hook = eventHooks[i];
+            const isLast = i === eventHooks.length - 1;
+            const connector = isLast ? '└── ' : '├── ';
+
+            console.log(`     ${connector}${chalk.cyan(`[${hook.type}]`)}`);
+
+            if (hook.matcher) {
+              console.log(`         ${chalk.gray('匹配器:')} ${hook.matcher}`);
+            }
+
+            if (hook.command) {
+              const cmd = hook.command.length > 60 ? hook.command.substring(0, 60) + '...' : hook.command;
+              console.log(`         ${chalk.gray('命令:')} ${cmd}`);
+            }
+          }
+          console.log();
+        }
+      }
+
+      // 显示项目级 hooks
+      if (project.size > 0) {
+        console.log(chalk.green.bold('📁 项目级 Hooks:\n'));
+
+        for (const [projectPath, projectHooks] of project) {
+          const projectHooksByEvent = new Map<string, typeof projectHooks>();
+          for (const hook of projectHooks) {
+            const list = projectHooksByEvent.get(hook.event) || [];
+            list.push(hook);
+            projectHooksByEvent.set(hook.event, list);
+          }
+
+          console.log(chalk.green(`  ✓ ${chalk.bold(projectPath)}`));
+          console.log(chalk.gray(`    (${projectHooks.length} 个 hook)\n`));
+
+          for (const [event, eventHooks] of projectHooksByEvent) {
+            console.log(chalk.blue.bold(`    📌 ${event}`));
+            console.log(chalk.gray(`       (${eventHooks.length} 个 hook)\n`));
+
+            for (let i = 0; i < eventHooks.length; i++) {
+              const hook = eventHooks[i];
+              const isLast = i === eventHooks.length - 1;
+              const connector = isLast ? '└── ' : '├── ';
+
+              console.log(`       ${connector}${chalk.cyan(`[${hook.type}]`)}`);
+
+              if (hook.matcher) {
+                console.log(`           ${chalk.gray('匹配器:')} ${hook.matcher}`);
+              }
+
+              if (hook.command) {
+                const cmd = hook.command.length > 60 ? hook.command.substring(0, 60) + '...' : hook.command;
+                console.log(`           ${chalk.gray('命令:')} ${cmd}`);
+              }
+            }
+            console.log();
+          }
+        }
+      }
+
+      // 汇总
+      console.log(chalk.bold('汇总:'));
+      console.log(`  ${chalk.blue('全局:')} ${global.length} 个`);
+      console.log(`  ${chalk.green('项目级:')} ${project.size} 个项目，${hooks.length - global.length} 个 hooks`);
+      console.log();
+
+    } catch (error) {
+      console.error(chalk.red(`错误: ${(error as Error).message}`));
+      process.exit(1);
+    }
+  });
+
+// ============================================================
 // config 子命令 - 配置管理
 // ============================================================
 const configCmd = program
@@ -775,17 +865,190 @@ configCmd
     try {
       const config = await readConfig();
       const result = await scanProjects(config);
+      const stats = await calculateGlobalStats(config);
 
-      console.log(chalk.bold('\n配置统计:\n'));
+      console.log(chalk.bold('\n📊 配置统计\n'));
+
+      // 项目统计
+      console.log(chalk.bold('📁 项目:'));
       console.log(`  总项目数:     ${result.totalCount}`);
       console.log(chalk.green(`  有效项目:     ${result.validCount}`));
       console.log(chalk.red(`  无效项目:     ${result.invalidCount}`));
       console.log(`  MCP 服务器:   ${Object.keys(config.mcpServers || {}).length}`);
-      console.log(`  启动次数:     ${config.numStartups || 0}`);
+      console.log();
 
+      // 会话统计
+      console.log(chalk.bold('💬 会话:'));
+      console.log(`  历史会话总计: ${chalk.cyan(stats.totalSessionHistory.toString())} 条`);
+      console.log(`    ${chalk.green('✓ 有效项目:')}   ${formatNumber(stats.sessionHistoryByCategory.valid)} 条`);
+      console.log(`    ${chalk.red('✗ 无效项目:')}   ${formatNumber(stats.sessionHistoryByCategory.invalid)} 条`);
+      console.log(`    ${chalk.yellow('⚠ 无头项目:')}   ${formatNumber(stats.sessionHistoryByCategory.orphaned)} 条`);
+      console.log();
+      console.log(`  Resume 总计:  ${chalk.cyan(stats.totalResumeSessions.toString())} 个`);
+      console.log(`    ${chalk.green('✓ 有效项目:')}   ${formatNumber(stats.resumeSessionsByCategory.valid)} 个`);
+      console.log(`    ${chalk.red('✗ 无效项目:')}   ${formatNumber(stats.resumeSessionsByCategory.invalid)} 个`);
+      console.log(`    ${chalk.yellow('⚠ 无头项目:')}   ${formatNumber(stats.resumeSessionsByCategory.orphaned)} 个`);
+      console.log(`  启动次数:     ${config.numStartups || 0}`);
+      console.log();
+
+      // 费用统计
+      console.log(chalk.bold('💰 费用:'));
+      console.log(`  总花费:       ${chalk.yellow('$' + stats.totalCost.toFixed(4))}`);
+      if (result.totalCount > 0) {
+        console.log(`  平均/项目:    ${chalk.gray('$' + stats.avgCostPerProject.toFixed(4))}`);
+      }
+      console.log(chalk.gray('  按项目分类:'));
+      console.log(`    ${chalk.green('✓ 有效项目:')}   $${stats.costByCategory.valid.toFixed(4)}`);
+      console.log(`    ${chalk.red('✗ 无效项目:')}   $${stats.costByCategory.invalid.toFixed(4)}`);
+      console.log();
+      console.log();
+
+      // Token 统计
+      console.log(chalk.bold('🔢 Token 使用:'));
+      console.log(`  输入 Tokens:        ${chalk.cyan(formatNumber(stats.totalInputTokens))}`);
+      console.log(`  输出 Tokens:        ${chalk.cyan(formatNumber(stats.totalOutputTokens))}`);
+      console.log(`  缓存创建 Tokens:    ${chalk.cyan(formatNumber(stats.totalCacheCreationTokens))}`);
+      console.log(`  缓存读取 Tokens:    ${chalk.cyan(formatNumber(stats.totalCacheReadTokens))}`);
+      console.log();
+
+      // 工具使用统计
+      console.log(chalk.bold('🛠️ 工具使用:'));
+      console.log(`  工具调用总计: ${chalk.cyan(formatNumber(stats.totalToolUsage))} 次`);
+      if (stats.toolDetails.length > 0) {
+        console.log(chalk.gray('  详细列表:'));
+        stats.toolDetails.slice(0, 10).forEach((tool, index) => {
+          const isLast = index === Math.min(stats.toolDetails.length - 1, 9);
+          const connector = isLast ? '└── ' : '├── ';
+          const name = tool.name;
+          const count = chalk.cyan(`${formatNumber(tool.count)} 次`);
+          const lastUsed = chalk.gray(`[${formatRelativeTime(tool.lastUsedAt)}]`);
+          console.log(`      ${connector}${name} ${count} ${lastUsed}`);
+        });
+        if (stats.toolDetails.length > 10) {
+          console.log(`      └── ${chalk.gray(`... 还有 ${stats.toolDetails.length - 10} 个工具`)}`);
+        }
+      }
+      console.log();
+
+      // Skill 使用统计
+      console.log(chalk.bold('✨ Skill 使用:'));
+      console.log(`  Skill 调用总计: ${chalk.cyan(formatNumber(stats.totalSkillUsage))} 次`);
+      if (stats.skillDetails.length > 0) {
+        console.log(chalk.gray('  详细列表:'));
+        stats.skillDetails.slice(0, 10).forEach((skill, index) => {
+          const isLast = index === Math.min(stats.skillDetails.length - 1, 9);
+          const connector = isLast ? '└── ' : '├── ';
+          const name = skill.name;
+          const count = chalk.cyan(`${formatNumber(skill.count)} 次`);
+          const lastUsed = chalk.gray(`[${formatRelativeTime(skill.lastUsedAt)}]`);
+          console.log(`      ${connector}${name} ${count} ${lastUsed}`);
+        });
+        if (stats.skillDetails.length > 10) {
+          console.log(`      └── ${chalk.gray(`... 还有 ${stats.skillDetails.length - 10} 个 Skill`)}`);
+        }
+      }
+      console.log();
+
+      // GitHub 统计
+      console.log(chalk.bold('🔗 GitHub:'));
+      console.log(`  关联仓库:     ${chalk.cyan(stats.totalGithubRepos.toString())} 个`);
+      console.log();
+
+      // 时间统计
+      console.log(chalk.bold('⏱️ 时间:'));
+      console.log(`  使用天数:     ${chalk.cyan(stats.usageDays.toString())} 天`);
       if (config.firstStartTime) {
         console.log(`  首次启动:     ${formatDate(new Date(config.firstStartTime))}`);
       }
+      if (stats.lastActivity) {
+        console.log(`  最后活动:     ${formatRelativeTime(stats.lastActivity.getTime())}`);
+      }
+      console.log();
+
+      // 用户信息
+      console.log(chalk.bold('👤 用户:'));
+      console.log(`  用户 ID:      ${config.userID || 'N/A'}`);
+      console.log(`  安装方式:     ${config.installMethod || 'N/A'}`);
+
+      // AI 伴侣信息
+      if (stats.companionInfo) {
+        console.log();
+        console.log(chalk.bold('🥚 AI 伴侣:'));
+        console.log(`  名字:         ${chalk.magenta(stats.companionInfo.name)}`);
+        console.log(`  性格:         ${stats.companionInfo.personality}`);
+        console.log(`  孵化时间:     ${formatRelativeTime(stats.companionInfo.hatchedAt.getTime())}`);
+      }
+
+      console.log();
+
+    } catch (error) {
+      console.error(chalk.red(`错误: ${(error as Error).message}`));
+      process.exit(1);
+    }
+  });
+
+// ============================================================
+// mcp 子命令 - MCP 服务器管理
+// ============================================================
+const mcpCmd = program
+  .command('mcp')
+  .description('管理 MCP 服务器');
+
+// lcch mcp list - 列出所有 MCP 服务器
+mcpCmd
+  .command('list')
+  .description('列出所有 MCP 服务器')
+  .action(async () => {
+    try {
+      const config = await readConfig();
+      const mcpServers = getAllMcpServers(config);
+      const { global, project } = groupMcpServersByScope(mcpServers);
+
+      if (mcpServers.length === 0) {
+        console.log(chalk.yellow('\n没有找到 MCP 服务器'));
+        return;
+      }
+
+      console.log(chalk.bold(`\n共 ${mcpServers.length} 个 MCP 服务器:\n`));
+
+      // 显示全局 MCP 服务器
+      if (global.length > 0) {
+        console.log(chalk.blue.bold('全局 MCP 服务器:'));
+        for (const server of global) {
+          console.log(`  ${chalk.cyan('•')} ${chalk.bold(server.name)}`);
+          if (server.config.type) {
+            console.log(`    ${chalk.gray('类型:')} ${server.config.type}`);
+          }
+          if (server.config.command) {
+            console.log(`    ${chalk.gray('命令:')} ${server.config.command}`);
+          }
+        }
+        console.log();
+      }
+
+      // 显示项目级 MCP 服务器
+      if (project.size > 0) {
+        console.log(chalk.green.bold('项目级 MCP 服务器:'));
+        for (const [projectPath, servers] of project) {
+          console.log(`  ${chalk.green('✓')} ${chalk.bold(projectPath)} ${chalk.gray(`(${servers.length} 个)`)}`);
+          for (const server of servers) {
+            console.log(`    ${chalk.cyan('•')} ${server.name}`);
+            if (server.config.type) {
+              console.log(`      ${chalk.gray('类型:')} ${server.config.type}`);
+            }
+            if (server.config.command) {
+              console.log(`      ${chalk.gray('命令:')} ${server.config.command}`);
+            }
+          }
+        }
+        console.log();
+      }
+
+      // 汇总
+      console.log(chalk.bold('汇总:'));
+      console.log(`  ${chalk.blue('全局:')} ${global.length} 个`);
+      console.log(`  ${chalk.green('项目级:')} ${project.size} 个项目，${mcpServers.length - global.length} 个服务器`);
+      console.log();
 
     } catch (error) {
       console.error(chalk.red(`错误: ${(error as Error).message}`));
@@ -978,6 +1241,15 @@ function printSummary(result: ScanResult): void {
   if (result.invalidCount > 0) {
     console.log(chalk.yellow(`\n提示: 使用 ${chalk.cyan('lcch projects clean')} 清理无效项目`));
   }
+}
+
+/**
+ * 格式化数字（添加千分位分隔符）
+ */
+function formatNumber(num: number): string {
+  if (num === 0) return '0';
+  if (num < 1000) return num.toString();
+  return num.toLocaleString('zh-CN');
 }
 
 // 运行程序
