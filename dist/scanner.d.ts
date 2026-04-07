@@ -129,6 +129,15 @@ export interface ResumeInfo {
  */
 export declare function getProjectResumeInfo(projectPath: string): Promise<ResumeInfo[]>;
 /**
+ * 扫描所有孤立的 resume 目录（不在 config 中的项目）
+ * @param configProjects config 中的项目路径集合
+ * @returns 孤立的 resume 信息列表
+ */
+export declare function getOrphanedResumes(configProjects: Set<string>): Promise<Array<{
+    normalizedPath: string;
+    resumes: ResumeInfo[];
+}>>;
+/**
  * 删除指定 resume 会话文件
  * @param projectPath 项目路径
  * @param sessionIds 要删除的会话ID列表

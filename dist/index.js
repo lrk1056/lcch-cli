@@ -148,9 +148,10 @@ function printProjectSessionDetail(projectPath, isValid, projectSessions) {
  */
 async function printProjectResumes(config, result, allowDelete = false) {
     const validSet = new Set(result.validProjects);
+    const allConfigProjects = new Set([...result.validProjects, ...result.invalidProjects]);
     const allResumes = [];
-    // 收集所有项目的 resume 信息
-    for (const projectPath of [...result.validProjects, ...result.invalidProjects]) {
+    // 收集所有 config 中项目的 resume 信息
+    for (const projectPath of allConfigProjects) {
         const resumes = await (0, scanner_1.getProjectResumeInfo)(projectPath);
         if (resumes.length > 0) {
             allResumes.push({
@@ -160,11 +161,13 @@ async function printProjectResumes(config, result, allowDelete = false) {
             });
         }
     }
-    if (allResumes.length === 0) {
+    // 扫描孤立的 resume（不在 config 中的项目目录）
+    const orphanedResumes = await (0, scanner_1.getOrphanedResumes)(allConfigProjects);
+    if (allResumes.length === 0 && orphanedResumes.length === 0) {
         console.log(chalk_1.default.yellow('\n没有找到任何 resume 记录'));
         return;
     }
-    // 按有效/无效分类显示
+    // 按有效/无效/孤立分类显示
     const validResumes = allResumes.filter(r => r.isValid);
     const invalidResumes = allResumes.filter(r => !r.isValid);
     const allResumeChoices = [];
@@ -222,12 +225,43 @@ async function printProjectResumes(config, result, allowDelete = false) {
             console.log();
         }
     }
+    // 打印孤立 resume（项目已删除但 resume 文件仍存在）
+    if (orphanedResumes.length > 0) {
+        console.log(chalk_1.default.yellow.bold(`\n⚠ 孤立 resume (${orphanedResumes.length} 个 - 项目已删除):\n`));
+        for (const { normalizedPath, resumes } of orphanedResumes) {
+            // 将 normalized path 转换回原始路径格式用于显示
+            const displayPath = normalizedPath.replace(/^-/, '/').replace(/-/g, '/');
+            console.log(`${chalk_1.default.yellow('⚠')} ${chalk_1.default.yellow.bold(displayPath)} ${chalk_1.default.gray(`(${resumes.length} 个 resume)`)}`);
+            resumes.forEach((resume, index) => {
+                const isLast = index === resumes.length - 1;
+                const connector = isLast ? '└── ' : '├── ';
+                const sessionIdStr = chalk_1.default.cyan(`[${resume.sessionId}]`);
+                const createdStr = chalk_1.default.gray(`创建: ${(0, scanner_1.formatRelativeTime)(resume.createdAt.getTime())}`);
+                const lastActivityStr = chalk_1.default.gray(`最后活动: ${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())}`);
+                const messagesStr = chalk_1.default.yellow(`${resume.messageCount} 条消息`);
+                const compactStr = resume.compactCount > 0 ? chalk_1.default.magenta(` (${resume.compactCount} 次压缩)`) : '';
+                const sizeStr = chalk_1.default.gray((0, backup_1.formatFileSize)(resume.fileSize));
+                console.log(`    ${connector}${sessionIdStr}`);
+                console.log(`        ${createdStr} | ${lastActivityStr}`);
+                console.log(`        ${messagesStr}${compactStr} | ${sizeStr}`);
+                // 添加到删除选项（默认选中孤立 resume）
+                allResumeChoices.push({
+                    name: `${chalk_1.default.yellow(displayPath)} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
+                    value: { projectPath: normalizedPath, sessionId: resume.sessionId, isOrphaned: true },
+                    checked: true,
+                });
+            });
+            console.log();
+        }
+    }
     // 汇总
     const totalResumes = allResumes.reduce((sum, r) => sum + r.resumes.length, 0);
+    const totalOrphanedResumes = orphanedResumes.reduce((sum, r) => sum + r.resumes.length, 0);
     console.log(chalk_1.default.bold('Resume 汇总:'));
     console.log(`  ${chalk_1.default.green('有效项目')}: ${validResumes.length} 个项目, ${validResumes.reduce((sum, r) => sum + r.resumes.length, 0)} 个 resume`);
     console.log(`  ${chalk_1.default.red('无效项目')}: ${invalidResumes.length} 个项目, ${invalidResumes.reduce((sum, r) => sum + r.resumes.length, 0)} 个 resume`);
-    console.log(`  总计: ${totalResumes} 个 resume`);
+    console.log(`  ${chalk_1.default.yellow('孤立 resume')}: ${orphanedResumes.length} 个项目, ${totalOrphanedResumes} 个 resume`);
+    console.log(`  总计: ${totalResumes + totalOrphanedResumes} 个 resume`);
     // 如果允许删除，提供删除功能
     if (allowDelete && allResumeChoices.length > 0) {
         console.log();

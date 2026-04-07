@@ -61,6 +61,7 @@ exports.deleteSessions = deleteSessions;
 exports.groupSessionsByProject = groupSessionsByProject;
 exports.truncateText = truncateText;
 exports.getProjectResumeInfo = getProjectResumeInfo;
+exports.getOrphanedResumes = getOrphanedResumes;
 exports.deleteProjectResumes = deleteProjectResumes;
 exports.getAllMcpServers = getAllMcpServers;
 exports.groupMcpServersByScope = groupMcpServersByScope;
@@ -500,6 +501,94 @@ async function getProjectResumeInfo(projectPath) {
         });
     }
     // 按最后活动时间倒序排列
+    return resumeInfos.sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime());
+}
+/**
+ * 扫描所有孤立的 resume 目录（不在 config 中的项目）
+ * @param configProjects config 中的项目路径集合
+ * @returns 孤立的 resume 信息列表
+ */
+async function getOrphanedResumes(configProjects) {
+    const projectsDir = path.join(os.homedir(), '.claude', 'projects');
+    if (!await fs.pathExists(projectsDir)) {
+        return [];
+    }
+    // 将 config 中的项目路径转换为 normalized 形式
+    const normalizedConfigProjects = new Set();
+    for (const projectPath of configProjects) {
+        normalizedConfigProjects.add(projectPath.replace(/\//g, '-'));
+    }
+    const entries = await fs.readdir(projectsDir, { withFileTypes: true });
+    const orphanedResumes = [];
+    for (const entry of entries) {
+        if (!entry.isDirectory()) {
+            continue;
+        }
+        const normalizedPath = entry.name;
+        // 如果这个 normalized path 不在 config 中，则是孤立的
+        if (!normalizedConfigProjects.has(normalizedPath)) {
+            const projectDir = path.join(projectsDir, normalizedPath);
+            const resumeInfos = await scanResumesInDir(projectDir);
+            if (resumeInfos.length > 0) {
+                orphanedResumes.push({
+                    normalizedPath,
+                    resumes: resumeInfos,
+                });
+            }
+        }
+    }
+    return orphanedResumes;
+}
+/**
+ * 扫描指定目录中的 resume 文件
+ */
+async function scanResumesInDir(dirPath) {
+    if (!await fs.pathExists(dirPath)) {
+        return [];
+    }
+    const entries = await fs.readdir(dirPath, { withFileTypes: true });
+    const resumeInfos = [];
+    for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith('.jsonl')) {
+            continue;
+        }
+        const sessionId = entry.name.replace('.jsonl', '');
+        const filePath = path.join(dirPath, entry.name);
+        const stats = await fs.stat(filePath);
+        const content = await fs.readFile(filePath, 'utf-8');
+        const lines = content.trim().split('\n').filter(line => line.trim());
+        let messageCount = 0;
+        let compactCount = 0;
+        let lastActivity = stats.mtime;
+        for (const line of lines) {
+            try {
+                const record = JSON.parse(line);
+                if (record.type === 'message' && record.message) {
+                    messageCount++;
+                }
+                if (record.type === 'compact') {
+                    compactCount++;
+                }
+                if (record.timestamp) {
+                    const timestamp = new Date(record.timestamp);
+                    if (timestamp > lastActivity) {
+                        lastActivity = timestamp;
+                    }
+                }
+            }
+            catch {
+                // 跳过解析错误的行
+            }
+        }
+        resumeInfos.push({
+            sessionId,
+            createdAt: stats.birthtime,
+            lastActivity,
+            messageCount,
+            compactCount,
+            fileSize: stats.size,
+        });
+    }
     return resumeInfos.sort((a, b) => b.lastActivity.getTime() - a.lastActivity.getTime());
 }
 /**
