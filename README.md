@@ -35,9 +35,6 @@ lcch projects list --tree-verbose
 # 以列表形式显示详细统计信息
 lcch projects list --verbose
 
-# 显示使用成本和 Token 统计
-lcch projects list --cost
-
 # 显示会话历史（分类显示有效/无效/孤立会话）
 lcch projects list --sessions
 

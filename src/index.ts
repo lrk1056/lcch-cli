@@ -350,7 +350,6 @@ projectsCmd
   .option('--sessions', '显示每个项目的会话历史', false)
   .option('--resume', '显示每个项目的 resume 历史', false)
   .option('--delete-resumes', '删除选中的 resume（需配合 --resume 使用）', false)
-  .option('--cost', '显示每个项目的使用成本和 Token 统计', false)
   .option('--tree-verbose', '以树形结构显示，并显示详细统计信息', false)
   .option('--verbose', '以列表形式显示详细统计信息', false)
   .action(async (options) => {
@@ -394,12 +393,6 @@ projectsCmd
       if (options.verbose) {
         // 列表显示（详细信息）
         await printProjectListVerbose(config, result);
-        return;
-      }
-
-      if (options.cost) {
-        // 显示成本和 Token 统计
-        await printProjectCosts(config, result);
         return;
       }
 
@@ -1619,125 +1612,6 @@ async function printProjectListVerbose(config: any, result: ScanResult): Promise
 
   // 打印汇总
   printTreeVerboseSummary(projectStatsMap, result);
-}
-
-/**
- * 打印项目成本和 Token 统计
- */
-async function printProjectCosts(config: any, result: ScanResult): Promise<void> {
-  const allProjects = [...result.validProjects, ...result.invalidProjects];
-
-  if (allProjects.length === 0) {
-    console.log(chalk.yellow('没有项目'));
-    return;
-  }
-
-  // 汇总统计
-  let totalCost = 0;
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-  let totalCacheCreation = 0;
-  let totalCacheRead = 0;
-  let totalLinesAdded = 0;
-  let totalLinesRemoved = 0;
-
-  console.log(chalk.bold(`\n共 ${result.totalCount} 个项目成本统计:\n`));
-
-  // 显示有效项目
-  if (result.validProjects.length > 0) {
-    console.log(chalk.green.bold('有效项目:'));
-
-    const sortedValid = [...result.validProjects].sort((a, b) => {
-      const costA = config.projects[a]?.lastCost || 0;
-      const costB = config.projects[b]?.lastCost || 0;
-      return costB - costA;
-    });
-
-    for (const projectPath of sortedValid) {
-      const info = config.projects[projectPath];
-      if (!info) continue;
-
-      const cost = info.lastCost || 0;
-      const inputTokens = info.lastTotalInputTokens || 0;
-      const outputTokens = info.lastTotalOutputTokens || 0;
-      const cacheCreation = info.lastTotalCacheCreationInputTokens || 0;
-      const cacheRead = info.lastTotalCacheReadInputTokens || 0;
-      const linesAdded = info.lastLinesAdded || 0;
-      const linesRemoved = info.lastLinesRemoved || 0;
-      const sessionId = info.lastSessionId || 'N/A';
-
-      totalCost += cost;
-      totalInputTokens += inputTokens;
-      totalOutputTokens += outputTokens;
-      totalCacheCreation += cacheCreation;
-      totalCacheRead += cacheRead;
-      totalLinesAdded += linesAdded;
-      totalLinesRemoved += linesRemoved;
-
-      console.log(`  ${chalk.green('✓')} ${chalk.bold(projectPath)}`);
-      console.log(`      💰 花费: ${chalk.yellow('$' + cost.toFixed(4))}`);
-      console.log(`      🔢 Tokens: ${chalk.cyan('输入:')}${formatNumber(inputTokens)} | ${chalk.cyan('输出:')}${formatNumber(outputTokens)}`);
-      console.log(`      💾 缓存: ${chalk.cyan('创建:')}${formatNumber(cacheCreation)} | ${chalk.cyan('读取:')}${formatNumber(cacheRead)}`);
-      console.log(`      📝 代码: ${chalk.green('+' + linesAdded)} | ${chalk.red('-' + linesRemoved)}`);
-      console.log(`      🆔 最近会话: ${chalk.gray(sessionId)}`);
-      console.log();
-    }
-  }
-
-  // 显示无效项目
-  if (result.invalidProjects.length > 0) {
-    console.log(chalk.red.bold('无效项目:'));
-
-    const sortedInvalid = [...result.invalidProjects].sort((a, b) => {
-      const costA = config.projects[a]?.lastCost || 0;
-      const costB = config.projects[b]?.lastCost || 0;
-      return costB - costA;
-    });
-
-    for (const projectPath of sortedInvalid) {
-      const info = config.projects[projectPath];
-      if (!info) continue;
-
-      const cost = info.lastCost || 0;
-      const inputTokens = info.lastTotalInputTokens || 0;
-      const outputTokens = info.lastTotalOutputTokens || 0;
-      const cacheCreation = info.lastTotalCacheCreationInputTokens || 0;
-      const cacheRead = info.lastTotalCacheReadInputTokens || 0;
-      const linesAdded = info.lastLinesAdded || 0;
-      const linesRemoved = info.lastLinesRemoved || 0;
-      const sessionId = info.lastSessionId || 'N/A';
-
-      totalCost += cost;
-      totalInputTokens += inputTokens;
-      totalOutputTokens += outputTokens;
-      totalCacheCreation += cacheCreation;
-      totalCacheRead += cacheRead;
-      totalLinesAdded += linesAdded;
-      totalLinesRemoved += linesRemoved;
-
-      console.log(`  ${chalk.red('✗')} ${chalk.gray(projectPath)}`);
-      console.log(`      ${chalk.gray('💰 花费: $' + cost.toFixed(4))}`);
-      console.log(`      ${chalk.gray('🔢 Tokens: 输入:' + formatNumber(inputTokens) + ' | 输出:' + formatNumber(outputTokens))}`);
-      console.log(`      ${chalk.gray('💾 缓存: 创建:' + formatNumber(cacheCreation) + ' | 读取:' + formatNumber(cacheRead))}`);
-      console.log(`      ${chalk.gray('📝 代码: +' + linesAdded + ' | -' + linesRemoved)}`);
-      console.log(`      ${chalk.gray('🆔 会话: ' + sessionId)}`);
-      console.log();
-    }
-  }
-
-  // 打印汇总
-  console.log(chalk.bold('─────────────────────────────────────'));
-  console.log(chalk.bold('  汇总'));
-  console.log(chalk.bold('─────────────────────────────────────'));
-  console.log(`  ${chalk.yellow('💰 总花费:')} $${totalCost.toFixed(4)}`);
-  console.log(`  ${chalk.cyan('🔢 输入 Tokens:')} ${chalk.cyan(formatNumber(totalInputTokens))}`);
-  console.log(`  ${chalk.cyan('🔢 输出 Tokens:')} ${chalk.cyan(formatNumber(totalOutputTokens))}`);
-  console.log(`  ${chalk.cyan('💾 缓存创建:')} ${chalk.cyan(formatNumber(totalCacheCreation))}`);
-  console.log(`  ${chalk.cyan('💾 缓存读取:')} ${chalk.cyan(formatNumber(totalCacheRead))}`);
-  console.log(`  ${chalk.green('📝 新增代码:')} ${chalk.green(formatNumber(totalLinesAdded))} 行`);
-  console.log(`  ${chalk.red('📝 删除代码:')} ${chalk.red(formatNumber(totalLinesRemoved))} 行`);
-  console.log(chalk.bold('─────────────────────────────────────'));
-  console.log();
 }
 
 /**
