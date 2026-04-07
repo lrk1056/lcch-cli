@@ -165,35 +165,38 @@ function printProjectSessionDetail(
 async function printProjectResumes(config: any, result: ScanResult, allowDelete: boolean = false): Promise<void> {
   const validSet = new Set(result.validProjects);
   const allConfigProjects = new Set([...result.validProjects, ...result.invalidProjects]);
-  const allResumes: Array<{
+
+  // 收集所有 config 中项目的 resume 信息（包括有 resume 和没有 resume 的）
+  const allProjects: Array<{
     projectPath: string;
     isValid: boolean;
     resumes: Awaited<ReturnType<typeof getProjectResumeInfo>>;
   }> = [];
 
-  // 收集所有 config 中项目的 resume 信息
   for (const projectPath of allConfigProjects) {
     const resumes = await getProjectResumeInfo(projectPath);
-    if (resumes.length > 0) {
-      allResumes.push({
-        projectPath,
-        isValid: validSet.has(projectPath),
-        resumes,
-      });
-    }
+    allProjects.push({
+      projectPath,
+      isValid: validSet.has(projectPath),
+      resumes,
+    });
   }
 
   // 扫描孤立的 resume（不在 config 中的项目目录）
   const orphanedResumes = await getOrphanedResumes(allConfigProjects);
 
-  if (allResumes.length === 0 && orphanedResumes.length === 0) {
-    console.log(chalk.yellow('\n没有找到任何 resume 记录'));
+  if (allProjects.length === 0 && orphanedResumes.length === 0) {
+    console.log(chalk.yellow('\n没有找到任何项目'));
     return;
   }
 
-  // 按有效/无效/孤立分类显示
-  const validResumes = allResumes.filter(r => r.isValid);
-  const invalidResumes = allResumes.filter(r => !r.isValid);
+  // 按有效/无效/孤立分类
+  const validProjects = allProjects.filter(p => p.isValid);
+  const invalidProjects = allProjects.filter(p => !p.isValid);
+  const validWithResume = validProjects.filter(p => p.resumes.length > 0);
+  const validNoResume = validProjects.filter(p => p.resumes.length === 0);
+  const invalidWithResume = invalidProjects.filter(p => p.resumes.length > 0);
+  const invalidNoResume = invalidProjects.filter(p => p.resumes.length === 0);
 
   const allResumeChoices: Array<{
     name: string;
@@ -201,11 +204,11 @@ async function printProjectResumes(config: any, result: ScanResult, allowDelete:
     checked: boolean;
   }> = [];
 
-  // 打印有效项目的 resume
-  if (validResumes.length > 0) {
-    console.log(chalk.green.bold(`\n✓ 有效项目 (${validResumes.length} 个):\n`));
+  // 打印有效项目（有 resume）
+  if (validWithResume.length > 0) {
+    console.log(chalk.green.bold(`\n✓ 有效项目 - 有 resume (${validWithResume.length} 个):\n`));
 
-    for (const { projectPath, resumes } of validResumes) {
+    for (const { projectPath, resumes } of validWithResume) {
       console.log(`${chalk.green('✓')} ${chalk.bold(projectPath)} ${chalk.gray(`(${resumes.length} 个 resume)`)}`);
 
       resumes.forEach((resume, index) => {
@@ -233,11 +236,21 @@ async function printProjectResumes(config: any, result: ScanResult, allowDelete:
     }
   }
 
-  // 打印无效项目的 resume
-  if (invalidResumes.length > 0) {
-    console.log(chalk.red.bold(`\n✗ 无效项目 (${invalidResumes.length} 个):\n`));
+  // 打印有效项目（无 resume）
+  if (validNoResume.length > 0) {
+    console.log(chalk.green.bold(`\n✓ 有效项目 - 无 resume (${validNoResume.length} 个):\n`));
 
-    for (const { projectPath, resumes } of invalidResumes) {
+    for (const { projectPath } of validNoResume) {
+      console.log(`${chalk.green('✓')} ${chalk.bold(projectPath)} ${chalk.gray('(无 resume)')}`);
+    }
+    console.log();
+  }
+
+  // 打印无效项目（有 resume）
+  if (invalidWithResume.length > 0) {
+    console.log(chalk.red.bold(`\n✗ 无效项目 - 有 resume (${invalidWithResume.length} 个):\n`));
+
+    for (const { projectPath, resumes } of invalidWithResume) {
       console.log(`${chalk.red('✗')} ${chalk.gray(chalk.bold(projectPath))} ${chalk.gray(`(${resumes.length} 个 resume)`)}`);
 
       resumes.forEach((resume, index) => {
@@ -263,6 +276,16 @@ async function printProjectResumes(config: any, result: ScanResult, allowDelete:
       });
       console.log();
     }
+  }
+
+  // 打印无效项目（无 resume）
+  if (invalidNoResume.length > 0) {
+    console.log(chalk.red.bold(`\n✗ 无效项目 - 无 resume (${invalidNoResume.length} 个):\n`));
+
+    for (const { projectPath } of invalidNoResume) {
+      console.log(`${chalk.red('✗')} ${chalk.gray(projectPath)} ${chalk.gray('(无 resume)')}`);
+    }
+    console.log();
   }
 
   // 打印孤立 resume（项目已删除但 resume 文件仍存在）
@@ -300,11 +323,14 @@ async function printProjectResumes(config: any, result: ScanResult, allowDelete:
   }
 
   // 汇总
-  const totalResumes = allResumes.reduce((sum, r) => sum + r.resumes.length, 0);
+  const totalResumes = allProjects.reduce((sum, p) => sum + p.resumes.length, 0);
   const totalOrphanedResumes = orphanedResumes.reduce((sum, r) => sum + r.resumes.length, 0);
-  console.log(chalk.bold('Resume 汇总:'));
-  console.log(`  ${chalk.green('有效项目')}: ${validResumes.length} 个项目, ${validResumes.reduce((sum, r) => sum + r.resumes.length, 0)} 个 resume`);
-  console.log(`  ${chalk.red('无效项目')}: ${invalidResumes.length} 个项目, ${invalidResumes.reduce((sum, r) => sum + r.resumes.length, 0)} 个 resume`);
+  const validResumeCount = validWithResume.reduce((sum, p) => sum + p.resumes.length, 0);
+  const invalidResumeCount = invalidWithResume.reduce((sum, p) => sum + p.resumes.length, 0);
+
+  console.log(chalk.bold('\nResume 汇总:'));
+  console.log(`  ${chalk.green('有效项目')}: ${validProjects.length} 个项目 (${validWithResume.length} 个有 resume, ${validNoResume.length} 个无 resume)`);
+  console.log(`  ${chalk.red('无效项目')}: ${invalidProjects.length} 个项目 (${invalidWithResume.length} 个有 resume, ${invalidNoResume.length} 个无 resume)`);
   console.log(`  ${chalk.yellow('孤立 resume')}: ${orphanedResumes.length} 个项目, ${totalOrphanedResumes} 个 resume`);
   console.log(`  总计: ${totalResumes + totalOrphanedResumes} 个 resume`);
 
