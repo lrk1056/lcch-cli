@@ -29,8 +29,14 @@ lcch projects list
 # 以树形结构显示项目
 lcch projects list --tree
 
-# 显示详细信息
+# 以树形结构显示（详细统计信息）
+lcch projects list --tree-verbose
+
+# 以列表形式显示详细统计信息
 lcch projects list --verbose
+
+# 显示使用成本和 Token 统计
+lcch projects list --cost
 
 # 显示会话历史（分类显示有效/无效/孤立会话）
 lcch projects list --sessions
@@ -183,6 +189,8 @@ lcch config stats
 ## 注意事项
 
 - `lcch projects list --tree` 以树形结构显示项目层级关系
+- `lcch projects list --tree-verbose` 以树形结构显示，并显示每个项目的花费、Resume数、会话数、MCP数、Skills数、Hooks数、磁盘占用等统计信息
+- `lcch projects list --verbose` 以列表形式显示详细统计信息（按花费排序，按有效/无效分组，完整路径）
 - `lcch projects list --sessions` 分类显示有效项目（✓）、无效项目（✗）和孤立会话（⚠）
 - `lcch projects list --resume` 分类显示所有项目的 resume 历史，支持 `--delete-resumes` 删除选中项
 - `lcch projects clean` 默认使用交互式选择，支持多选和二次确认

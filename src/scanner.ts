@@ -324,7 +324,7 @@ export function printProjectTree(
       }
     } else if (value instanceof Map) {
       // 目录节点
-      console.log(`${prefix}${connector}${chalk.blue(name)}`);
+      console.log(`${prefix}${connector}${chalk.white(name)}`);
       printProjectTree(value, prefix + childPrefix, isLastItem, validProjects, invalidProjects);
     }
   }

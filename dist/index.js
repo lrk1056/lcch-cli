@@ -296,11 +296,13 @@ const projectsCmd = commander_1.program
 projectsCmd
     .command('list')
     .description('列出所有项目')
-    .option('--verbose', '显示详细信息', false)
     .option('--tree', '以树形结构显示', false)
     .option('--sessions', '显示每个项目的会话历史', false)
     .option('--resume', '显示每个项目的 resume 历史', false)
     .option('--delete-resumes', '删除选中的 resume（需配合 --resume 使用）', false)
+    .option('--cost', '显示每个项目的使用成本和 Token 统计', false)
+    .option('--tree-verbose', '以树形结构显示，并显示详细统计信息', false)
+    .option('--verbose', '以列表形式显示详细统计信息', false)
     .action(async (options) => {
     try {
         const config = await (0, scanner_1.readConfig)();
@@ -327,6 +329,21 @@ projectsCmd
             printSummary(result);
             return;
         }
+        if (options.treeVerbose) {
+            // 树形结构显示（详细信息）
+            await printProjectTreeVerbose(config, result);
+            return;
+        }
+        if (options.verbose) {
+            // 列表显示（详细信息）
+            await printProjectListVerbose(config, result);
+            return;
+        }
+        if (options.cost) {
+            // 显示成本和 Token 统计
+            await printProjectCosts(config, result);
+            return;
+        }
         console.log(chalk_1.default.bold(`\n共 ${result.totalCount} 个项目:\n`));
         // 显示有效项目
         if (result.validProjects.length > 0) {
@@ -334,10 +351,6 @@ projectsCmd
             for (const projectPath of result.validProjects) {
                 const info = (0, scanner_1.getProjectInfo)(config, projectPath);
                 console.log(`  ${chalk_1.default.green('✓')} ${projectPath}`);
-                if (options.verbose && info) {
-                    console.log(`    最后会话: ${info.lastSessionId || 'N/A'}`);
-                    console.log(`    花费: $${info.lastCost?.toFixed(4) || 0}`);
-                }
             }
             console.log();
         }
@@ -347,10 +360,6 @@ projectsCmd
             for (const projectPath of result.invalidProjects) {
                 const info = (0, scanner_1.getProjectInfo)(config, projectPath);
                 console.log(`  ${chalk_1.default.red('✗')} ${projectPath}`);
-                if (options.verbose && info) {
-                    console.log(`    最后会话: ${info.lastSessionId || 'N/A'}`);
-                    console.log(`    花费: $${info.lastCost?.toFixed(4) || 0}`);
-                }
             }
             console.log();
         }
@@ -1070,6 +1079,409 @@ function printSummary(result) {
     if (result.invalidCount > 0) {
         console.log(chalk_1.default.yellow(`\n提示: 使用 ${chalk_1.default.cyan('lcch projects clean')} 清理无效项目`));
     }
+}
+/**
+ * 获取单个项目的详细统计信息
+ */
+async function getProjectStats(config, projectPath, isValid) {
+    const projectConfig = config.projects[projectPath];
+    // 基础信息
+    const stats = {
+        projectPath,
+        isValid,
+        cost: projectConfig?.lastCost || 0,
+        resumes: 0,
+        sessions: 0,
+        mcpServers: projectConfig?.mcpServers ? Object.keys(projectConfig.mcpServers).length : 0,
+        skills: 0,
+        hooks: 0,
+        diskUsage: 0,
+        inputTokens: projectConfig?.lastTotalInputTokens || 0,
+        outputTokens: projectConfig?.lastTotalOutputTokens || 0,
+    };
+    // 获取 resume 数量和磁盘占用
+    const projectsDir = path.join(os.homedir(), '.claude', 'projects');
+    const normalizedPath = projectPath.replace(/\//g, '-');
+    const projectDir = path.join(projectsDir, normalizedPath);
+    if (await fs.pathExists(projectDir)) {
+        const entries = await fs.readdir(projectDir, { withFileTypes: true });
+        stats.resumes = entries.filter(e => e.isFile() && e.name.endsWith('.jsonl')).length;
+        // 计算磁盘占用
+        let totalSize = 0;
+        for (const entry of entries) {
+            if (entry.isFile()) {
+                const filePath = path.join(projectDir, entry.name);
+                const fileStat = await fs.stat(filePath);
+                totalSize += fileStat.size;
+            }
+        }
+        stats.diskUsage = totalSize;
+    }
+    // 获取会话数量
+    const historyPath = path.join(os.homedir(), '.claude', 'history.jsonl');
+    if (await fs.pathExists(historyPath)) {
+        const content = await fs.readFile(historyPath, 'utf-8');
+        const lines = content.trim().split('\n').filter(line => line.trim());
+        for (const line of lines) {
+            try {
+                const record = JSON.parse(line);
+                if (record.project === projectPath) {
+                    stats.sessions++;
+                }
+            }
+            catch {
+                // 忽略
+            }
+        }
+    }
+    // 获取 skills 数量（从项目级 settings）
+    const projectSettingsPath = path.join(projectPath, '.claude', 'settings.json');
+    if (await fs.pathExists(projectSettingsPath)) {
+        try {
+            const settingsContent = await fs.readFile(projectSettingsPath, 'utf-8');
+            const settings = JSON.parse(settingsContent);
+            if (settings.skills) {
+                stats.skills = Object.keys(settings.skills).length;
+            }
+            // 获取 hooks 数量
+            if (settings.hooks) {
+                let hookCount = 0;
+                for (const eventHooks of Object.values(settings.hooks)) {
+                    if (Array.isArray(eventHooks)) {
+                        for (const hookGroup of eventHooks) {
+                            if (hookGroup.hooks && Array.isArray(hookGroup.hooks)) {
+                                hookCount += hookGroup.hooks.length;
+                            }
+                        }
+                    }
+                }
+                stats.hooks = hookCount;
+            }
+        }
+        catch {
+            // 忽略
+        }
+    }
+    return stats;
+}
+/**
+ * 打印项目树（详细信息）
+ */
+async function printProjectTreeVerbose(config, result) {
+    const allProjects = [...result.validProjects, ...result.invalidProjects];
+    if (allProjects.length === 0) {
+        console.log(chalk_1.default.yellow('没有项目'));
+        return;
+    }
+    console.log(chalk_1.default.bold(`\n共 ${result.totalCount} 个项目（详细信息）:\n`));
+    // 收集所有项目的统计信息
+    const projectStatsMap = new Map();
+    const validSet = new Set(result.validProjects);
+    const invalidSet = new Set(result.invalidProjects);
+    // 批量收集统计信息
+    for (const projectPath of allProjects) {
+        const isValid = validSet.has(projectPath);
+        const stats = await getProjectStats(config, projectPath, isValid);
+        projectStatsMap.set(projectPath, stats);
+    }
+    // 构建树结构
+    const tree = (0, scanner_1.buildProjectTree)(allProjects);
+    // 打印树形结构
+    printProjectTreeVerboseRecursive(tree, '', true, projectStatsMap, validSet, invalidSet);
+    // 打印汇总
+    printTreeVerboseSummary(projectStatsMap, result);
+}
+/**
+ * 递归打印项目树（详细信息）
+ */
+function printProjectTreeVerboseRecursive(tree, prefix = '', isLast = true, projectStatsMap, validProjects, invalidProjects) {
+    const entries = Array.from(tree.entries());
+    for (let i = 0; i < entries.length; i++) {
+        const [name, value] = entries[i];
+        const isLastItem = i === entries.length - 1;
+        const connector = isLastItem ? '└── ' : '├── ';
+        const childPrefix = isLastItem ? '    ' : '│   ';
+        if (value && typeof value === 'object' && value._isLeaf) {
+            // 叶子节点（项目）
+            const fullPath = value._fullPath;
+            const stats = projectStatsMap.get(fullPath);
+            if (stats) {
+                const statusIcon = stats.isValid ? chalk_1.default.green('✓') : chalk_1.default.red('✗');
+                // 构建统计信息字符串（使用管道分隔）
+                const statParts = [];
+                // 花费
+                const costStr = stats.cost > 0
+                    ? chalk_1.default.yellow(`花费: $${stats.cost.toFixed(2)}`)
+                    : chalk_1.default.gray('花费: $0.00');
+                statParts.push(costStr);
+                // Resume
+                const resumeStr = stats.resumes > 0
+                    ? chalk_1.default.cyan(`Resume: ${stats.resumes}`)
+                    : chalk_1.default.gray('Resume: 0');
+                statParts.push(resumeStr);
+                // 会话
+                const sessionStr = stats.sessions > 0
+                    ? chalk_1.default.cyan(`会话: ${stats.sessions}`)
+                    : chalk_1.default.gray('会话: 0');
+                statParts.push(sessionStr);
+                // MCP
+                const mcpStr = stats.mcpServers > 0
+                    ? chalk_1.default.magenta(`MCP: ${stats.mcpServers}`)
+                    : chalk_1.default.gray('MCP: 0');
+                statParts.push(mcpStr);
+                // Skills
+                const skillStr = stats.skills > 0
+                    ? chalk_1.default.green(`Skills: ${stats.skills}`)
+                    : chalk_1.default.gray('Skills: 0');
+                statParts.push(skillStr);
+                // Hooks
+                const hooksStr = stats.hooks > 0
+                    ? chalk_1.default.magenta(`Hooks: ${stats.hooks}`)
+                    : chalk_1.default.gray('Hooks: 0');
+                statParts.push(hooksStr);
+                // 磁盘
+                const diskStr = stats.diskUsage > 0
+                    ? chalk_1.default.yellow(`磁盘: ${(0, backup_1.formatFileSize)(stats.diskUsage)}`)
+                    : chalk_1.default.gray('磁盘: 0 B');
+                statParts.push(diskStr);
+                console.log(`${prefix}${connector}${name} ${statusIcon}`);
+                console.log(`${prefix}${childPrefix}  ${statParts.join(' | ')}`);
+            }
+        }
+        else if (value instanceof Map) {
+            // 目录节点
+            console.log(`${prefix}${connector}${chalk_1.default.white(name)}`);
+            printProjectTreeVerboseRecursive(value, prefix + childPrefix, isLastItem, projectStatsMap, validProjects, invalidProjects);
+        }
+    }
+}
+/**
+ * 打印树形详细信息的汇总
+ */
+function printTreeVerboseSummary(projectStatsMap, result) {
+    let totalCost = 0;
+    let totalResumes = 0;
+    let totalSessions = 0;
+    let totalMcp = 0;
+    let totalSkills = 0;
+    let totalHooks = 0;
+    let totalDisk = 0;
+    for (const stats of projectStatsMap.values()) {
+        totalCost += stats.cost;
+        totalResumes += stats.resumes;
+        totalSessions += stats.sessions;
+        totalMcp += stats.mcpServers;
+        totalSkills += stats.skills;
+        totalHooks += stats.hooks;
+        totalDisk += stats.diskUsage;
+    }
+    console.log();
+    console.log(chalk_1.default.bold('─────────────────────────────────────'));
+    console.log(chalk_1.default.bold('  汇总'));
+    console.log(chalk_1.default.bold('─────────────────────────────────────'));
+    console.log(`  ${chalk_1.default.green('✓')} 有效项目: ${result.validCount}`);
+    console.log(`  ${chalk_1.default.red('✗')} 无效项目: ${result.invalidCount}`);
+    console.log(`  ${chalk_1.default.yellow('花费:')} $${totalCost.toFixed(4)}`);
+    console.log(`  ${chalk_1.default.cyan('Resume:')} ${totalResumes}`);
+    console.log(`  ${chalk_1.default.cyan('会话:')} ${totalSessions}`);
+    console.log(`  ${chalk_1.default.magenta('MCP:')} ${totalMcp}`);
+    console.log(`  ${chalk_1.default.green('Skills:')} ${totalSkills}`);
+    console.log(`  ${chalk_1.default.magenta('Hooks:')} ${totalHooks}`);
+    console.log(`  ${chalk_1.default.yellow('磁盘:')} ${(0, backup_1.formatFileSize)(totalDisk)}`);
+    console.log(chalk_1.default.bold('─────────────────────────────────────'));
+    console.log();
+}
+/**
+ * 打印项目列表（详细信息）
+ */
+async function printProjectListVerbose(config, result) {
+    const allProjects = [...result.validProjects, ...result.invalidProjects];
+    if (allProjects.length === 0) {
+        console.log(chalk_1.default.yellow('没有项目'));
+        return;
+    }
+    console.log(chalk_1.default.bold(`\n共 ${result.totalCount} 个项目（详细信息）:\n`));
+    // 收集所有项目的统计信息
+    const projectStatsMap = new Map();
+    const validSet = new Set(result.validProjects);
+    const invalidSet = new Set(result.invalidProjects);
+    // 批量收集统计信息
+    for (const projectPath of allProjects) {
+        const isValid = validSet.has(projectPath);
+        const stats = await getProjectStats(config, projectPath, isValid);
+        projectStatsMap.set(projectPath, stats);
+    }
+    // 按花费排序
+    const sortedProjects = [...projectStatsMap.values()].sort((a, b) => b.cost - a.cost);
+    // 按状态分组
+    const validProjects = sortedProjects.filter(p => p.isValid);
+    const invalidProjects = sortedProjects.filter(p => !p.isValid);
+    // 打印有效项目
+    if (validProjects.length > 0) {
+        console.log(chalk_1.default.green.bold(`✓ 有效项目 (${validProjects.length}):`));
+        for (const stats of validProjects) {
+            const costStr = stats.cost > 0
+                ? chalk_1.default.yellow(`花费: $${stats.cost.toFixed(2)}`)
+                : chalk_1.default.gray('花费: $0.00');
+            const resumeStr = stats.resumes > 0
+                ? chalk_1.default.cyan(`Resume: ${stats.resumes}`)
+                : chalk_1.default.gray('Resume: 0');
+            const sessionStr = stats.sessions > 0
+                ? chalk_1.default.cyan(`会话: ${stats.sessions}`)
+                : chalk_1.default.gray('会话: 0');
+            const mcpStr = stats.mcpServers > 0
+                ? chalk_1.default.magenta(`MCP: ${stats.mcpServers}`)
+                : chalk_1.default.gray('MCP: 0');
+            const skillStr = stats.skills > 0
+                ? chalk_1.default.green(`Skills: ${stats.skills}`)
+                : chalk_1.default.gray('Skills: 0');
+            const hooksStr = stats.hooks > 0
+                ? chalk_1.default.magenta(`Hooks: ${stats.hooks}`)
+                : chalk_1.default.gray('Hooks: 0');
+            const diskStr = stats.diskUsage > 0
+                ? chalk_1.default.yellow(`磁盘: ${(0, backup_1.formatFileSize)(stats.diskUsage)}`)
+                : chalk_1.default.gray('磁盘: 0 B');
+            console.log(`  ${chalk_1.default.green('✓')} ${chalk_1.default.white(stats.projectPath)}`);
+            console.log(`      ${[costStr, resumeStr, sessionStr, mcpStr, skillStr, hooksStr, diskStr].join(' | ')}`);
+        }
+        console.log();
+    }
+    // 打印无效项目
+    if (invalidProjects.length > 0) {
+        console.log(chalk_1.default.red.bold(`✗ 无效项目 (${invalidProjects.length}):`));
+        for (const stats of invalidProjects) {
+            const costStr = stats.cost > 0
+                ? chalk_1.default.yellow(`花费: $${stats.cost.toFixed(2)}`)
+                : chalk_1.default.gray('花费: $0.00');
+            const resumeStr = stats.resumes > 0
+                ? chalk_1.default.cyan(`Resume: ${stats.resumes}`)
+                : chalk_1.default.gray('Resume: 0');
+            const sessionStr = stats.sessions > 0
+                ? chalk_1.default.cyan(`会话: ${stats.sessions}`)
+                : chalk_1.default.gray('会话: 0');
+            const mcpStr = stats.mcpServers > 0
+                ? chalk_1.default.magenta(`MCP: ${stats.mcpServers}`)
+                : chalk_1.default.gray('MCP: 0');
+            const skillStr = stats.skills > 0
+                ? chalk_1.default.green(`Skills: ${stats.skills}`)
+                : chalk_1.default.gray('Skills: 0');
+            const hooksStr = stats.hooks > 0
+                ? chalk_1.default.magenta(`Hooks: ${stats.hooks}`)
+                : chalk_1.default.gray('Hooks: 0');
+            const diskStr = stats.diskUsage > 0
+                ? chalk_1.default.yellow(`磁盘: ${(0, backup_1.formatFileSize)(stats.diskUsage)}`)
+                : chalk_1.default.gray('磁盘: 0 B');
+            console.log(`  ${chalk_1.default.red('✗')} ${chalk_1.default.gray(stats.projectPath)}`);
+            console.log(`      ${[costStr, resumeStr, sessionStr, mcpStr, skillStr, hooksStr, diskStr].join(' | ')}`);
+        }
+        console.log();
+    }
+    // 打印汇总
+    printTreeVerboseSummary(projectStatsMap, result);
+}
+/**
+ * 打印项目成本和 Token 统计
+ */
+async function printProjectCosts(config, result) {
+    const allProjects = [...result.validProjects, ...result.invalidProjects];
+    if (allProjects.length === 0) {
+        console.log(chalk_1.default.yellow('没有项目'));
+        return;
+    }
+    // 汇总统计
+    let totalCost = 0;
+    let totalInputTokens = 0;
+    let totalOutputTokens = 0;
+    let totalCacheCreation = 0;
+    let totalCacheRead = 0;
+    let totalLinesAdded = 0;
+    let totalLinesRemoved = 0;
+    console.log(chalk_1.default.bold(`\n共 ${result.totalCount} 个项目成本统计:\n`));
+    // 显示有效项目
+    if (result.validProjects.length > 0) {
+        console.log(chalk_1.default.green.bold('有效项目:'));
+        const sortedValid = [...result.validProjects].sort((a, b) => {
+            const costA = config.projects[a]?.lastCost || 0;
+            const costB = config.projects[b]?.lastCost || 0;
+            return costB - costA;
+        });
+        for (const projectPath of sortedValid) {
+            const info = config.projects[projectPath];
+            if (!info)
+                continue;
+            const cost = info.lastCost || 0;
+            const inputTokens = info.lastTotalInputTokens || 0;
+            const outputTokens = info.lastTotalOutputTokens || 0;
+            const cacheCreation = info.lastTotalCacheCreationInputTokens || 0;
+            const cacheRead = info.lastTotalCacheReadInputTokens || 0;
+            const linesAdded = info.lastLinesAdded || 0;
+            const linesRemoved = info.lastLinesRemoved || 0;
+            const sessionId = info.lastSessionId || 'N/A';
+            totalCost += cost;
+            totalInputTokens += inputTokens;
+            totalOutputTokens += outputTokens;
+            totalCacheCreation += cacheCreation;
+            totalCacheRead += cacheRead;
+            totalLinesAdded += linesAdded;
+            totalLinesRemoved += linesRemoved;
+            console.log(`  ${chalk_1.default.green('✓')} ${chalk_1.default.bold(projectPath)}`);
+            console.log(`      💰 花费: ${chalk_1.default.yellow('$' + cost.toFixed(4))}`);
+            console.log(`      🔢 Tokens: ${chalk_1.default.cyan('输入:')}${formatNumber(inputTokens)} | ${chalk_1.default.cyan('输出:')}${formatNumber(outputTokens)}`);
+            console.log(`      💾 缓存: ${chalk_1.default.cyan('创建:')}${formatNumber(cacheCreation)} | ${chalk_1.default.cyan('读取:')}${formatNumber(cacheRead)}`);
+            console.log(`      📝 代码: ${chalk_1.default.green('+' + linesAdded)} | ${chalk_1.default.red('-' + linesRemoved)}`);
+            console.log(`      🆔 最近会话: ${chalk_1.default.gray(sessionId)}`);
+            console.log();
+        }
+    }
+    // 显示无效项目
+    if (result.invalidProjects.length > 0) {
+        console.log(chalk_1.default.red.bold('无效项目:'));
+        const sortedInvalid = [...result.invalidProjects].sort((a, b) => {
+            const costA = config.projects[a]?.lastCost || 0;
+            const costB = config.projects[b]?.lastCost || 0;
+            return costB - costA;
+        });
+        for (const projectPath of sortedInvalid) {
+            const info = config.projects[projectPath];
+            if (!info)
+                continue;
+            const cost = info.lastCost || 0;
+            const inputTokens = info.lastTotalInputTokens || 0;
+            const outputTokens = info.lastTotalOutputTokens || 0;
+            const cacheCreation = info.lastTotalCacheCreationInputTokens || 0;
+            const cacheRead = info.lastTotalCacheReadInputTokens || 0;
+            const linesAdded = info.lastLinesAdded || 0;
+            const linesRemoved = info.lastLinesRemoved || 0;
+            const sessionId = info.lastSessionId || 'N/A';
+            totalCost += cost;
+            totalInputTokens += inputTokens;
+            totalOutputTokens += outputTokens;
+            totalCacheCreation += cacheCreation;
+            totalCacheRead += cacheRead;
+            totalLinesAdded += linesAdded;
+            totalLinesRemoved += linesRemoved;
+            console.log(`  ${chalk_1.default.red('✗')} ${chalk_1.default.gray(projectPath)}`);
+            console.log(`      ${chalk_1.default.gray('💰 花费: $' + cost.toFixed(4))}`);
+            console.log(`      ${chalk_1.default.gray('🔢 Tokens: 输入:' + formatNumber(inputTokens) + ' | 输出:' + formatNumber(outputTokens))}`);
+            console.log(`      ${chalk_1.default.gray('💾 缓存: 创建:' + formatNumber(cacheCreation) + ' | 读取:' + formatNumber(cacheRead))}`);
+            console.log(`      ${chalk_1.default.gray('📝 代码: +' + linesAdded + ' | -' + linesRemoved)}`);
+            console.log(`      ${chalk_1.default.gray('🆔 会话: ' + sessionId)}`);
+            console.log();
+        }
+    }
+    // 打印汇总
+    console.log(chalk_1.default.bold('─────────────────────────────────────'));
+    console.log(chalk_1.default.bold('  汇总'));
+    console.log(chalk_1.default.bold('─────────────────────────────────────'));
+    console.log(`  ${chalk_1.default.yellow('💰 总花费:')} $${totalCost.toFixed(4)}`);
+    console.log(`  ${chalk_1.default.cyan('🔢 输入 Tokens:')} ${chalk_1.default.cyan(formatNumber(totalInputTokens))}`);
+    console.log(`  ${chalk_1.default.cyan('🔢 输出 Tokens:')} ${chalk_1.default.cyan(formatNumber(totalOutputTokens))}`);
+    console.log(`  ${chalk_1.default.cyan('💾 缓存创建:')} ${chalk_1.default.cyan(formatNumber(totalCacheCreation))}`);
+    console.log(`  ${chalk_1.default.cyan('💾 缓存读取:')} ${chalk_1.default.cyan(formatNumber(totalCacheRead))}`);
+    console.log(`  ${chalk_1.default.green('📝 新增代码:')} ${chalk_1.default.green(formatNumber(totalLinesAdded))} 行`);
+    console.log(`  ${chalk_1.default.red('📝 删除代码:')} ${chalk_1.default.red(formatNumber(totalLinesRemoved))} 行`);
+    console.log(chalk_1.default.bold('─────────────────────────────────────'));
+    console.log();
 }
 /**
  * 格式化数字（添加千分位分隔符）

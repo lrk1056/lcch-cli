@@ -310,7 +310,7 @@ function printProjectTree(tree, prefix = '', isLast = true, validProjects = new 
         }
         else if (value instanceof Map) {
             // 目录节点
-            console.log(`${prefix}${connector}${chalk_1.default.blue(name)}`);
+            console.log(`${prefix}${connector}${chalk_1.default.white(name)}`);
             printProjectTree(value, prefix + childPrefix, isLastItem, validProjects, invalidProjects);
         }
     }
