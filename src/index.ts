@@ -44,6 +44,12 @@ import {
   deleteBackup,
   formatFileSize,
 } from './backup';
+import {
+  exportProjectSessions,
+  readProjectSessions,
+  getDefaultOutputDir,
+  ExportResult,
+} from './export';
 import type { ScanResult } from './types';
 import type { SessionHistory } from './scanner';
 
@@ -436,6 +442,7 @@ const projectsCmd = program
 ${chalk.bold('子命令:')}
   ${chalk.cyan('list [options]')}    列出所有项目
   ${chalk.cyan('clean [options]')}   清理无效项目
+  ${chalk.cyan('export [options]')}  导出项目会话
 
 ${chalk.bold('常用示例:')}
   ${chalk.cyan('lcch projects list')}                      列出所有项目
@@ -448,6 +455,10 @@ ${chalk.bold('常用示例:')}
   ${chalk.cyan('lcch projects clean')}                    交互式清理
   ${chalk.cyan('lcch projects clean --all')}              清理所有无效项目
   ${chalk.cyan('lcch projects clean --force')}            强制清理（不确认）
+  ${chalk.cyan('lcch projects export')}                   交互式导出会话
+  ${chalk.cyan('lcch projects export --format json')}     导出为 JSON
+  ${chalk.cyan('lcch projects export --format markdown')} 导出为 Markdown
+  ${chalk.cyan('lcch projects export --output-dir ./exports')} 指定输出目录
 `);
 
 // lcch projects list - 列出所有项目
@@ -619,6 +630,151 @@ projectsCmd
       console.log(chalk.green(`✓ 成功清理 ${projectsToDelete.length} 个项目！`));
       console.log(chalk.gray(`  恢复命令: lcch backup_config restore ${path.basename(backupPath)}`));
       console.log(chalk.gray(`  剩余 ${result.totalCount - projectsToDelete.length} 个项目`));
+
+    } catch (error) {
+      console.error(chalk.red(`错误: ${(error as Error).message}`));
+      process.exit(1);
+    }
+  });
+
+// lcch projects export - 导出项目会话
+projectsCmd
+  .command('export')
+  .description('导出项目会话')
+  .option('--format <format>', '导出格式 (json|markdown)', '')
+  .option('--output-dir <dir>', '输出目录', '')
+  .action(async (options) => {
+    try {
+      const config = await readConfig();
+      const result = await scanProjects(config);
+
+      if (result.validProjects.length === 0) {
+        console.log(chalk.yellow('没有发现有效项目'));
+        return;
+      }
+
+      // 检查哪些项目有 resume 数据
+      const projectsWithSessions: string[] = [];
+      for (const projectPath of result.validProjects) {
+        const sessions = await readProjectSessions(projectPath);
+        if (sessions.length > 0) {
+          projectsWithSessions.push(projectPath);
+        }
+      }
+
+      if (projectsWithSessions.length === 0) {
+        console.log(chalk.yellow('没有找到任何项目的会话数据'));
+        return;
+      }
+
+      console.log(chalk.bold(`\n发现 ${projectsWithSessions.length} 个项目有会话数据:\n`));
+
+      // 选择要导出的项目
+      const { selectedProjects } = await inquirer.prompt([{
+        type: 'checkbox',
+        name: 'selectedProjects',
+        message: '选择要导出会话的项目（空格选择，回车确认）:',
+        choices: projectsWithSessions.map(p => ({
+          name: `${path.basename(p)} ${chalk.gray(p)}`,
+          value: p,
+          checked: false,
+        })),
+        pageSize: 20,
+      }]);
+
+      if (selectedProjects.length === 0) {
+        console.log(chalk.yellow('\n未选择任何项目，操作已取消'));
+        return;
+      }
+
+      // 选择导出格式
+      let exportFormat: 'json' | 'markdown';
+      if (options.format === 'json' || options.format === 'markdown') {
+        exportFormat = options.format;
+      } else {
+        const { format } = await inquirer.prompt([{
+          type: 'list',
+          name: 'format',
+          message: '选择导出格式:',
+          choices: [
+            { name: 'JSON', value: 'json' },
+            { name: 'Markdown', value: 'markdown' },
+          ],
+        }]);
+        exportFormat = format;
+      }
+
+      // 选择输出目录
+      let outputDir: string;
+      if (options.outputDir) {
+        outputDir = options.outputDir;
+      } else {
+        const defaultDir = getDefaultOutputDir();
+        const { dir } = await inquirer.prompt([{
+          type: 'input',
+          name: 'dir',
+          message: '输入输出目录:',
+          default: defaultDir,
+        }]);
+        outputDir = dir;
+      }
+
+      // 确保输出目录存在
+      await fs.ensureDir(outputDir);
+
+      // 确认导出
+      const formatName = exportFormat === 'json' ? 'JSON' : 'Markdown';
+      console.log(chalk.bold(`\n导出信息:`));
+      console.log(`  选中项目: ${selectedProjects.length} 个`);
+      console.log(`  导出格式: ${formatName}`);
+      console.log(`  输出目录: ${outputDir}`);
+
+      const { confirm } = await inquirer.prompt([{
+        type: 'confirm',
+        name: 'confirm',
+        message: '\n确认导出?',
+        default: true,
+      }]);
+
+      if (!confirm) {
+        console.log(chalk.yellow('操作已取消'));
+        return;
+      }
+
+      // 执行导出
+      console.log(chalk.bold('\n正在导出...\n'));
+
+      const exportResults: ExportResult[] = [];
+      const usedNames = new Set<string>();
+
+      for (const projectPath of selectedProjects) {
+        const result = await exportProjectSessions(
+          projectPath,
+          exportFormat,
+          outputDir,
+          usedNames
+        );
+        if (result) {
+          exportResults.push(result);
+          console.log(`${chalk.green('✓')} ${path.basename(projectPath)} → ${chalk.cyan(result.fileName)}`);
+          console.log(`  ${chalk.gray(`${result.sessionCount} 个会话, ${result.messageCount} 条消息`)}`);
+        } else {
+          console.log(`${chalk.yellow('⚠')} ${path.basename(projectPath)} ${chalk.gray('(无会话数据)')}`);
+        }
+      }
+
+      // 显示导出结果
+      if (exportResults.length > 0) {
+        console.log(chalk.green(`\n✓ 成功导出 ${exportResults.length} 个项目!\n`));
+        console.log(chalk.bold('导出文件:'));
+        for (const result of exportResults) {
+          console.log(`  ${chalk.cyan(result.fileName)}`);
+          console.log(`    ${chalk.gray(result.projectPath)}`);
+        }
+        console.log(chalk.gray(`\n输出目录: ${outputDir}`));
+      } else {
+        console.log(chalk.yellow('\n没有成功导出任何项目'));
+      }
 
     } catch (error) {
       console.error(chalk.red(`错误: ${(error as Error).message}`));
