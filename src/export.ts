@@ -270,25 +270,40 @@ function convertToMarkdown(projectPath: string, sessions: ProjectSession[]): str
 }
 
 /**
- * 转换为纯文本格式
+ * 转换为纯文本格式（优雅版，使用 Unicode 符号）
  */
 function convertToText(projectPath: string, sessions: ProjectSession[]): string {
   const projectName = path.basename(projectPath);
   const exportedAt = formatDateTime(new Date().toISOString());
+  const totalMessages = sessions.reduce((sum, s) => sum + s.messages.length, 0);
 
-  let text = `${projectName} 会话导出\n`;
-  text += `${'='.repeat(projectName.length + 6)}\n\n`;
-  text += `项目路径: ${projectPath}\n`;
-  text += `导出时间: ${exportedAt}\n`;
-  text += `会话数量: ${sessions.length}\n`;
-  text += `\n${'='.repeat(60)}\n\n`;
+  // 计算标题宽度（中文字符算2个宽度）
+  const titleWidth = Math.max(
+    60,
+    projectName.length * 2 + 4
+  );
+
+  let text = '';
+
+  // 顶部装饰线
+  text += '═'.repeat(titleWidth) + '\n';
+  text += `📁 ${projectName}\n`;
+  text += '═'.repeat(titleWidth) + '\n\n';
+
+  // 项目信息
+  text += `📂 ${projectPath}\n`;
+  text += `📅 导出时间: ${exportedAt}\n`;
+  text += `💬 ${sessions.length} 个会话, ${totalMessages} 条消息\n\n`;
+
+  // 分隔线
+  text += '─'.repeat(titleWidth) + '\n\n';
 
   for (let i = 0; i < sessions.length; i++) {
     const session = sessions[i];
     const isLastSession = i === sessions.length - 1;
 
-    text += `会话 ${i + 1}: ${session.sessionId}\n`;
-    text += `${'-'.repeat(40)}\n\n`;
+    // 会话标题
+    text += `🔷 会话 ${i + 1} │ ${session.sessionId}\n`;
 
     // 计算会话时间范围
     const timestamps = session.messages
@@ -299,17 +314,31 @@ function convertToText(projectPath: string, sessions: ProjectSession[]): string 
     if (timestamps.length > 0) {
       const minTime = Math.min(...timestamps);
       const maxTime = Math.max(...timestamps);
-      text += `会话时间: ${formatDateTime(minTime)} - ${formatDateTime(maxTime)}\n`;
-      text += `消息数量: ${session.messages.length}\n\n`;
+      const minTimeStr = formatDateTime(minTime);
+      const maxTimeStr = formatDateTime(maxTime);
+      // 提取时间部分
+      const minTimeOnly = minTimeStr.split(' ')[1] || minTimeStr;
+      const maxTimeOnly = maxTimeStr.split(' ')[1] || maxTimeStr;
+
+      text += `   🕐 ${minTimeStr} ~ ${maxTimeOnly} │ ${session.messages.length} 条消息\n`;
     }
 
+    text += '\n';
+    text += '─'.repeat(titleWidth) + '\n\n';
+
     // 写入消息
-    for (const message of session.messages) {
+    for (let j = 0; j < session.messages.length; j++) {
+      const message = session.messages[j];
       const time = formatDateTime(message.timestamp);
-      const role = message.message?.role === 'user' ? 'User' : 'Assistant';
+      const timeOnly = time.split(' ')[1] || time;
+      const isUser = message.message?.role === 'user';
+      const role = isUser ? '用户' : '助手';
+      const icon = isUser ? '👤' : '🤖';
 
-      text += `[${time}] ${role}:\n`;
+      // 消息标题行
+      text += `${icon} ${role} ${timeOnly}\n`;
 
+      // 消息内容
       const content = message.message?.content;
       if (content) {
         const msgText = extractMessageText(content);
@@ -317,22 +346,28 @@ function convertToText(projectPath: string, sessions: ProjectSession[]): string 
           // 对消息内容进行换行处理，保持缩进
           const lines = msgText.split('\n');
           for (const line of lines) {
-            text += `  ${line}\n`;
+            // 空行也要保留缩进
+            text += `   ${line}\n`;
           }
         }
       }
-      text += `\n`;
+
+      text += '\n';
 
       // 显示其他字段信息（如果有）
       if (message.type && message.type !== 'message') {
-        text += `  [类型: ${message.type}]\n\n`;
+        text += `   📌 类型: ${message.type}\n\n`;
       }
     }
 
+    // 会话分隔线
     if (!isLastSession) {
-      text += `${'='.repeat(60)}\n\n`;
+      text += '═'.repeat(titleWidth) + '\n\n';
     }
   }
+
+  // 底部装饰线
+  text += '═'.repeat(titleWidth) + '\n';
 
   return text;
 }
