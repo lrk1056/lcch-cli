@@ -97,7 +97,7 @@ async function readProjectSessions(projectPath) {
  */
 function generateExportFileName(projectPath, format, usedNames) {
     const baseName = path.basename(projectPath);
-    const ext = format === 'json' ? 'json' : 'md';
+    const ext = format === 'json' ? 'json' : format === 'text' ? 'txt' : 'md';
     const suffix = '-sessions';
     let fileName = `${baseName}${suffix}.${ext}`;
     if (!usedNames.has(fileName)) {
@@ -233,6 +233,62 @@ function convertToMarkdown(projectPath, sessions) {
     return md;
 }
 /**
+ * 转换为纯文本格式
+ */
+function convertToText(projectPath, sessions) {
+    const projectName = path.basename(projectPath);
+    const exportedAt = formatDateTime(new Date().toISOString());
+    let text = `${projectName} 会话导出\n`;
+    text += `${'='.repeat(projectName.length + 6)}\n\n`;
+    text += `项目路径: ${projectPath}\n`;
+    text += `导出时间: ${exportedAt}\n`;
+    text += `会话数量: ${sessions.length}\n`;
+    text += `\n${'='.repeat(60)}\n\n`;
+    for (let i = 0; i < sessions.length; i++) {
+        const session = sessions[i];
+        const isLastSession = i === sessions.length - 1;
+        text += `会话 ${i + 1}: ${session.sessionId}\n`;
+        text += `${'-'.repeat(40)}\n\n`;
+        // 计算会话时间范围
+        const timestamps = session.messages
+            .map(m => m.timestamp)
+            .filter(Boolean)
+            .map(t => new Date(t).getTime());
+        if (timestamps.length > 0) {
+            const minTime = Math.min(...timestamps);
+            const maxTime = Math.max(...timestamps);
+            text += `会话时间: ${formatDateTime(minTime)} - ${formatDateTime(maxTime)}\n`;
+            text += `消息数量: ${session.messages.length}\n\n`;
+        }
+        // 写入消息
+        for (const message of session.messages) {
+            const time = formatDateTime(message.timestamp);
+            const role = message.message?.role === 'user' ? 'User' : 'Assistant';
+            text += `[${time}] ${role}:\n`;
+            const content = message.message?.content;
+            if (content) {
+                const msgText = extractMessageText(content);
+                if (msgText) {
+                    // 对消息内容进行换行处理，保持缩进
+                    const lines = msgText.split('\n');
+                    for (const line of lines) {
+                        text += `  ${line}\n`;
+                    }
+                }
+            }
+            text += `\n`;
+            // 显示其他字段信息（如果有）
+            if (message.type && message.type !== 'message') {
+                text += `  [类型: ${message.type}]\n\n`;
+            }
+        }
+        if (!isLastSession) {
+            text += `${'='.repeat(60)}\n\n`;
+        }
+    }
+    return text;
+}
+/**
  * 导出单个项目的会话
  */
 async function exportProjectSessions(projectPath, format, outputDir, usedNames) {
@@ -249,6 +305,10 @@ async function exportProjectSessions(projectPath, format, outputDir, usedNames) 
     let messageCount = 0;
     if (format === 'json') {
         content = convertToJson(projectPath, sessions);
+        messageCount = sessions.reduce((sum, s) => sum + s.messages.length, 0);
+    }
+    else if (format === 'text') {
+        content = convertToText(projectPath, sessions);
         messageCount = sessions.reduce((sum, s) => sum + s.messages.length, 0);
     }
     else {

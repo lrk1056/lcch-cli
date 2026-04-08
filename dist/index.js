@@ -425,6 +425,7 @@ ${chalk_1.default.bold('常用示例:')}
   ${chalk_1.default.cyan('lcch projects export')}                   交互式导出会话
   ${chalk_1.default.cyan('lcch projects export --format json')}     导出为 JSON
   ${chalk_1.default.cyan('lcch projects export --format markdown')} 导出为 Markdown
+  ${chalk_1.default.cyan('lcch projects export --format text')}     导出为纯文本
   ${chalk_1.default.cyan('lcch projects export --output-dir ./exports')} 指定输出目录
 `);
 // lcch projects list - 列出所有项目
@@ -590,7 +591,7 @@ projectsCmd
 projectsCmd
     .command('export')
     .description('导出项目会话')
-    .option('--format <format>', '导出格式 (json|markdown)', '')
+    .option('--format <format>', '导出格式 (json|markdown|text)', '')
     .option('--output-dir <dir>', '输出目录', '')
     .action(async (options) => {
     try {
@@ -631,7 +632,7 @@ projectsCmd
         }
         // 选择导出格式
         let exportFormat;
-        if (options.format === 'json' || options.format === 'markdown') {
+        if (options.format === 'json' || options.format === 'markdown' || options.format === 'text') {
             exportFormat = options.format;
         }
         else {
@@ -642,6 +643,7 @@ projectsCmd
                     choices: [
                         { name: 'JSON', value: 'json' },
                         { name: 'Markdown', value: 'markdown' },
+                        { name: '纯文本 (Text)', value: 'text' },
                     ],
                 }]);
             exportFormat = format;
@@ -664,7 +666,7 @@ projectsCmd
         // 确保输出目录存在
         await fs.ensureDir(outputDir);
         // 确认导出
-        const formatName = exportFormat === 'json' ? 'JSON' : 'Markdown';
+        const formatName = exportFormat === 'json' ? 'JSON' : exportFormat === 'text' ? '纯文本' : 'Markdown';
         console.log(chalk_1.default.bold(`\n导出信息:`));
         console.log(`  选中项目: ${selectedProjects.length} 个`);
         console.log(`  导出格式: ${formatName}`);

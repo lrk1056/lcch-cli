@@ -49,11 +49,11 @@ export declare function readProjectSessions(projectPath: string): Promise<Projec
 /**
  * 生成唯一的导出文件名
  */
-export declare function generateExportFileName(projectPath: string, format: 'json' | 'markdown', usedNames: Set<string>): string;
+export declare function generateExportFileName(projectPath: string, format: 'json' | 'markdown' | 'text', usedNames: Set<string>): string;
 /**
  * 导出单个项目的会话
  */
-export declare function exportProjectSessions(projectPath: string, format: 'json' | 'markdown', outputDir: string, usedNames: Set<string>): Promise<ExportResult | null>;
+export declare function exportProjectSessions(projectPath: string, format: 'json' | 'markdown' | 'text', outputDir: string, usedNames: Set<string>): Promise<ExportResult | null>;
 /**
  * 获取默认输出目录
  */
