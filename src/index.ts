@@ -392,14 +392,38 @@ program
   .version(version, '--version', '显示版本号')
   .usage('<command> [options]')
   .addHelpText('after', `
-${chalk.bold('示例:')}
-  ${chalk.cyan('lcch projects clean')}          清理无效项目
-  ${chalk.cyan('lcch projects list')}           列出所有项目
-  ${chalk.cyan('lcch backup_config list')}       列出备份
-  ${chalk.cyan('lcch backup_config create')}     手动创建备份
-  ${chalk.cyan('lcch config path')}             显示配置文件路径
-  ${chalk.cyan('lcch mcp list')}                列出所有 MCP 服务器
-  ${chalk.cyan('lcch hooks list')}              列出所有 hooks
+${chalk.bold('常用命令:')}
+
+  ${chalk.bold('项目管理:')}
+    ${chalk.cyan('lcch projects list')}              列出所有项目
+    ${chalk.cyan('lcch projects list --tree')}      树形结构显示项目
+    ${chalk.cyan('lcch projects list --verbose')}   显示详细统计信息
+    ${chalk.cyan('lcch projects list --sessions')}  显示会话历史
+    ${chalk.cyan('lcch projects list --resume')}    显示 resume 历史
+    ${chalk.cyan('lcch projects clean')}            交互式清理无效项目
+    ${chalk.cyan('lcch projects clean --force')}    强制清理无效项目
+    ${chalk.cyan('lcch project <path>')}            查看单个项目信息
+    ${chalk.cyan('lcch project <path> --resume')}   查看项目 resume 历史
+
+  ${chalk.bold('备份管理:')}
+    ${chalk.cyan('lcch backup_config list')}        列出所有备份
+    ${chalk.cyan('lcch backup_config create')}      创建备份
+    ${chalk.cyan('lcch backup_config restore')}     恢复备份
+    ${chalk.cyan('lcch backup_config delete')}      删除备份
+
+  ${chalk.bold('配置信息:')}
+    ${chalk.cyan('lcch config path')}               显示配置文件路径
+    ${chalk.cyan('lcch config stats')}              显示详细统计信息
+
+  ${chalk.bold('MCP 和 Hooks:')}
+    ${chalk.cyan('lcch mcp list')}                  列出 MCP 服务器
+    ${chalk.cyan('lcch hooks list')}                列出 hooks
+
+${chalk.bold('查看子命令帮助:')}
+    ${chalk.cyan('lcch projects -h')}               查看 projects 命令帮助
+    ${chalk.cyan('lcch projects list -h')}          查看 list 子命令帮助
+    ${chalk.cyan('lcch project -h')}                查看 project 命令帮助
+    ${chalk.cyan('lcch backup_config -h')}          查看 backup_config 命令帮助
 `);
 
 // ============================================================
@@ -407,7 +431,24 @@ ${chalk.bold('示例:')}
 // ============================================================
 const projectsCmd = program
   .command('projects')
-  .description('管理 Claude Code 项目');
+  .description('管理 Claude Code 项目')
+  .addHelpText('after', `
+${chalk.bold('子命令:')}
+  ${chalk.cyan('list [options]')}    列出所有项目
+  ${chalk.cyan('clean [options]')}   清理无效项目
+
+${chalk.bold('常用示例:')}
+  ${chalk.cyan('lcch projects list')}                      列出所有项目
+  ${chalk.cyan('lcch projects list --tree')}              树形结构显示
+  ${chalk.cyan('lcch projects list --tree-verbose')}      树形显示详细统计
+  ${chalk.cyan('lcch projects list --verbose')}           列表显示详细统计
+  ${chalk.cyan('lcch projects list --sessions')}          显示会话历史
+  ${chalk.cyan('lcch projects list --resume')}            显示 resume 历史
+  ${chalk.cyan('lcch projects list --resume --delete-resumes')}  删除 resume
+  ${chalk.cyan('lcch projects clean')}                    交互式清理
+  ${chalk.cyan('lcch projects clean --all')}              清理所有无效项目
+  ${chalk.cyan('lcch projects clean --force')}            强制清理（不确认）
+`);
 
 // lcch projects list - 列出所有项目
 projectsCmd
@@ -590,7 +631,23 @@ projectsCmd
 // ============================================================
 const backupCmd = program
   .command('backup_config')
-  .description('管理 Claude Code 配置备份');
+  .description('管理 Claude Code 配置备份')
+  .addHelpText('after', `
+${chalk.bold('子命令:')}
+  ${chalk.cyan('list')}              列出所有备份文件
+  ${chalk.cyan('create')}            手动创建配置备份
+  ${chalk.cyan('restore [file]')}    恢复配置备份
+  ${chalk.cyan('delete [file]')}     删除备份文件
+
+${chalk.bold('常用示例:')}
+  ${chalk.cyan('lcch backup_config list')}              列出所有备份
+  ${chalk.cyan('lcch backup_config create')}            创建备份
+  ${chalk.cyan('lcch backup_config restore')}           交互式选择恢复
+  ${chalk.cyan('lcch backup_config restore <file>')}    直接恢复指定备份
+  ${chalk.cyan('lcch backup_config restore <file> --force')}  强制恢复
+  ${chalk.cyan('lcch backup_config delete')}            交互式选择删除
+  ${chalk.cyan('lcch backup_config delete <file>')}     直接删除指定备份
+`);
 
 // lcch backup_config list - 列出备份
 backupCmd
@@ -797,7 +854,14 @@ backupCmd
 // ============================================================
 const hooksCmd = program
   .command('hooks')
-  .description('管理 Claude Code Hooks');
+  .description('管理 Claude Code Hooks')
+  .addHelpText('after', `
+${chalk.bold('子命令:')}
+  ${chalk.cyan('list')}    列出所有 hooks
+
+${chalk.bold('示例:')}
+  ${chalk.cyan('lcch hooks list')}    列出所有 hooks（按全局/项目级分类）
+`);
 
 // lcch hooks list - 列出所有 hooks
 hooksCmd
@@ -909,7 +973,16 @@ hooksCmd
 // ============================================================
 const configCmd = program
   .command('config')
-  .description('查看 Claude Code 配置信息');
+  .description('查看 Claude Code 配置信息')
+  .addHelpText('after', `
+${chalk.bold('子命令:')}
+  ${chalk.cyan('path')}    显示配置文件路径
+  ${chalk.cyan('stats')}   显示配置统计信息
+
+${chalk.bold('示例:')}
+  ${chalk.cyan('lcch config path')}     显示配置文件路径
+  ${chalk.cyan('lcch config stats')}    显示详细统计（项目、会话、费用、Token等）
+`);
 
 // lcch config path - 显示配置文件路径
 configCmd
@@ -1064,7 +1137,14 @@ configCmd
 // ============================================================
 const mcpCmd = program
   .command('mcp')
-  .description('管理 MCP 服务器');
+  .description('管理 MCP 服务器')
+  .addHelpText('after', `
+${chalk.bold('子命令:')}
+  ${chalk.cyan('list')}    列出所有 MCP 服务器
+
+${chalk.bold('示例:')}
+  ${chalk.cyan('lcch mcp list')}    列出所有 MCP 服务器（按全局/项目级分类）
+`);
 
 // lcch mcp list - 列出所有 MCP 服务器
 mcpCmd
@@ -1137,6 +1217,24 @@ const projectCmd = program
   .option('--sessions', '显示该项目的所有会话', false)
   .option('--delete-sessions', '删除选中的会话（需配合 --sessions 使用）', false)
   .option('--resume', '显示该项目的 resume 历史记录', false)
+  .addHelpText('after', `
+${chalk.bold('参数:')}
+  ${chalk.cyan('<path>')}    项目路径（支持相对路径和 ~ 符号）
+
+${chalk.bold('选项:')}
+  ${chalk.cyan('--sessions')}          显示该项目的所有会话
+  ${chalk.cyan('--delete-sessions')}   删除选中的会话（需配合 --sessions 使用）
+  ${chalk.cyan('--resume')}            显示该项目的 resume 历史记录
+
+${chalk.bold('常用示例:')}
+  ${chalk.cyan('lcch project /path/to/project')}                    查看项目基本信息
+  ${chalk.cyan('lcch project ~/workspace/my-project')}              使用 ~ 符号
+  ${chalk.cyan('lcch project ./my-project')}                        使用相对路径
+  ${chalk.cyan('lcch project /path/to/project --sessions')}         查看会话历史
+  ${chalk.cyan('lcch project /path/to/project --sessions --delete-sessions')}  删除会话
+  ${chalk.cyan('lcch project /path/to/project --resume')}           查看 resume 历史
+  ${chalk.cyan('lcch project /path/to/project --resume --sessions')} 同时查看 resume 和会话
+`)
   .action(async (projectPath: string, options) => {
     try {
       const config = await readConfig();
