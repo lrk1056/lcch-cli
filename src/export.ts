@@ -167,10 +167,64 @@ function extractMessageText(content: unknown): string {
         if (typeof item === 'string') return item;
         if (item && typeof item === 'object') {
           const obj = item as Record<string, unknown>;
+
+          // 处理 text 类型
           if (obj.type === 'text' && obj.text) {
             return String(obj.text);
           }
-          // 处理其他类型
+
+          // 处理 tool_use 类型
+          if (obj.type === 'tool_use') {
+            const toolName = obj.name || '未知工具';
+            const toolInput = obj.input || {};
+            const toolInputStr = JSON.stringify(toolInput, null, 2);
+            return `🔧 使用工具: ${toolName}\n参数:\n${toolInputStr}`;
+          }
+
+          // 处理 tool_result 类型
+          if (obj.type === 'tool_result') {
+            const toolContent = obj.content;
+            const toolError = obj.is_error ? '❌ 错误' : '';
+            if (typeof toolContent === 'string') {
+              return `${toolError ? toolError + '\n' : ''}📋 工具结果:\n${toolContent}`;
+            } else if (toolContent) {
+              return `${toolError ? toolError + '\n' : ''}📋 工具结果:\n${JSON.stringify(toolContent, null, 2)}`;
+            }
+            return `${toolError || '📋 工具结果'}`;
+          }
+
+          // 处理 thinking 类型
+          if (obj.type === 'thinking') {
+            const thinking = obj.thinking || '';
+            const signature = obj.signature || '';
+            let result = '💭 思考过程';
+            if (thinking) {
+              result += `:\n${thinking}`;
+            }
+            return result;
+          }
+
+          // 处理 redacted_thinking 类型
+          if (obj.type === 'redacted_thinking') {
+            return '🔒 [思考内容已隐藏]';
+          }
+
+          // 处理 file_history_snapshot 类型
+          if (obj.type === 'file-history-snapshot') {
+            return '📸 文件历史快照';
+          }
+
+          // 处理其他带 text 字段的类型
+          if (obj.text) {
+            return String(obj.text);
+          }
+
+          // 处理带 name 字段的类型
+          if (obj.name) {
+            return `[${obj.name}]`;
+          }
+
+          // 默认返回类型名
           if (obj.type) {
             return `[${obj.type}]`;
           }
@@ -178,13 +232,22 @@ function extractMessageText(content: unknown): string {
         return '';
       })
       .filter(Boolean)
-      .join('');
+      .join('\n');
   }
 
   if (typeof content === 'object' && content !== null) {
     const obj = content as Record<string, unknown>;
     if (obj.text) return String(obj.text);
-    if (obj.type) return `[${obj.type}]`;
+    if (obj.type) {
+      // 对单个对象也进行类型处理
+      if (obj.type === 'tool_use') {
+        return `🔧 使用工具: ${obj.name || '未知工具'}`;
+      }
+      if (obj.type === 'tool_result') {
+        return '📋 工具结果';
+      }
+      return `[${obj.type}]`;
+    }
   }
 
   return String(content);
