@@ -189,9 +189,9 @@ function convertToMarkdown(projectPath, sessions) {
     const projectName = path.basename(projectPath);
     const exportedAt = formatDateTime(new Date().toISOString());
     let md = `# ${projectName} 会话导出\n\n`;
-    md += `**项目路径**: ${projectPath}  \\n`;
-    md += `**导出时间**: ${exportedAt}  \\n`;
-    md += `**会话数量**: ${sessions.length}  \\n\n`;
+    md += `**项目路径**: ${projectPath}\n\n`;
+    md += `**导出时间**: ${exportedAt}\n\n`;
+    md += `**会话数量**: ${sessions.length}\n\n`;
     md += `---\n\n`;
     for (let i = 0; i < sessions.length; i++) {
         const session = sessions[i];
@@ -205,7 +205,7 @@ function convertToMarkdown(projectPath, sessions) {
         if (timestamps.length > 0) {
             const minTime = Math.min(...timestamps);
             const maxTime = Math.max(...timestamps);
-            md += `**会话时间**: ${formatDateTime(minTime)} - ${formatDateTime(maxTime)}  \\n`;
+            md += `**会话时间**: ${formatDateTime(minTime)} - ${formatDateTime(maxTime)}\n\n`;
             md += `**消息数量**: ${session.messages.length}\n\n`;
         }
         // 写入消息
