@@ -50,7 +50,7 @@ import {
   getDefaultOutputDir,
   ExportResult,
 } from './export';
-import type { ScanResult } from './types';
+import type { ScanResult, ExportOptions, ContentType } from './types';
 import type { SessionHistory } from './scanner';
 
 /**
@@ -499,7 +499,7 @@ ${chalk.bold('常用示例:')}
   ${chalk.cyan('lcch projects export')}                   交互式导出会话
   ${chalk.cyan('lcch projects export --format json')}     导出为 JSON
   ${chalk.cyan('lcch projects export --format markdown')} 导出为 Markdown
-  ${chalk.cyan('lcch projects export --format text')}     导出为纯文本
+  ${chalk.cyan('lcch projects export --format html')}     导出为 HTML 交互式
   ${chalk.cyan('lcch projects export --output-dir ./exports')} 指定输出目录
 `);
 
@@ -691,7 +691,7 @@ projectsCmd
 projectsCmd
   .command('export')
   .description('导出项目会话')
-  .option('--format <format>', '导出格式 (json|markdown|text)', '')
+  .option('--format <format>', '导出格式 (json|markdown|html)', '')
   .option('--output-dir <dir>', '输出目录', '')
   .action(async (options) => {
     try {
@@ -737,10 +737,101 @@ projectsCmd
         return;
       }
 
+      // 获取所有选中项目的会话信息
+      interface SessionChoice {
+        projectPath: string;
+        sessionId: string;
+        label: string;
+        messageCount: number;
+      }
+
+      // 保存项目到会话ID列表的映射
+      const projectSessionsMap = new Map<string, string[]>();
+
+      const allSessions: SessionChoice[] = [];
+      for (const projectPath of selectedProjects) {
+        const resumeInfos = await getProjectResumeInfo(projectPath);
+        const sessionIds: string[] = [];
+        for (const info of resumeInfos) {
+          sessionIds.push(info.sessionId);
+          allSessions.push({
+            projectPath,
+            sessionId: info.sessionId,
+            label: `${path.basename(projectPath)} | ${info.sessionId.substring(0, 8)}... | ${info.messageCount} 条消息 | ${formatRelativeTime(info.lastActivity.getTime())}`,
+            messageCount: info.messageCount,
+          });
+        }
+        projectSessionsMap.set(projectPath, sessionIds);
+      }
+
+      // 选择要导出的会话
+      let exportOptions: ExportOptions = { sessions: [], roles: [], contentTypes: [] };
+
+      if (allSessions.length > 0) {
+        console.log(chalk.bold(`\n共发现 ${allSessions.length} 个会话\n`));
+
+        const { selectedSessions } = await inquirer.prompt([{
+          type: 'checkbox',
+          name: 'selectedSessions',
+          message: '选择要导出的会话（空格选择，回车确认）:',
+          choices: allSessions.map(s => ({
+            name: s.label,
+            value: `${s.projectPath}|${s.sessionId}`, // 使用项目路径+会话ID作为唯一值
+            checked: true, // 默认全选
+          })),
+          pageSize: 20,
+        }]);
+
+        // 解析选中的会话，按项目分组
+        const selectedProjectSessions = new Map<string, string[]>();
+        for (const value of selectedSessions) {
+          const [projectPath, sessionId] = value.split('|');
+          if (!selectedProjectSessions.has(projectPath)) {
+            selectedProjectSessions.set(projectPath, []);
+          }
+          selectedProjectSessions.get(projectPath)!.push(sessionId);
+        }
+
+        // 保存到导出选项中（后续会根据项目路径取对应的会话ID）
+        // 这里我们直接存储到临时变量中，稍后在导出时使用
+        (exportOptions as any).projectSessionsMap = selectedProjectSessions;
+      }
+
+      // 选择要导出的角色
+      const { selectedRoles } = await inquirer.prompt([{
+        type: 'checkbox',
+        name: 'selectedRoles',
+        message: '选择要导出的角色:',
+        choices: [
+          { name: '用户 (user)', value: 'user', checked: true },
+          { name: '助手 (assistant)', value: 'assistant', checked: true },
+        ],
+        pageSize: 10,
+      }]);
+      exportOptions.roles = selectedRoles as ('user' | 'assistant')[];
+
+      // 选择要导出的内容类型
+      const contentTypeChoices = [
+        { name: '文本内容', value: 'text', checked: true },
+        { name: '工具调用请求 (tool_use)', value: 'tool_use', checked: true },
+        { name: '工具执行结果 (tool_result)', value: 'tool_result', checked: true },
+        { name: '思考过程 (thinking)', value: 'thinking', checked: true },
+      ];
+
+      const { selectedContentTypes } = await inquirer.prompt([{
+        type: 'checkbox',
+        name: 'selectedContentTypes',
+        message: '选择要导出的内容类型:',
+        choices: contentTypeChoices,
+        pageSize: 10,
+      }]);
+      exportOptions.contentTypes = selectedContentTypes as ContentType[];
+
       // 选择导出格式
-      let exportFormat: 'json' | 'markdown' | 'text';
-      if (options.format === 'json' || options.format === 'markdown' || options.format === 'text') {
-        exportFormat = options.format;
+      let exportFormat: 'json' | 'markdown' | 'html' | 'text';
+      const validFormats = ['json', 'markdown', 'html', 'text'];
+      if (validFormats.includes(options.format)) {
+        exportFormat = options.format as typeof exportFormat;
       } else {
         const { format } = await inquirer.prompt([{
           type: 'list',
@@ -749,7 +840,8 @@ projectsCmd
           choices: [
             { name: 'JSON', value: 'json' },
             { name: 'Markdown', value: 'markdown' },
-            { name: '纯文本 (Text)', value: 'text' },
+            { name: 'HTML 交互式', value: 'html' },
+            { name: '纯文本', value: 'text' },
           ],
         }]);
         exportFormat = format;
@@ -774,7 +866,12 @@ projectsCmd
       await fs.ensureDir(outputDir);
 
       // 确认导出
-      const formatName = exportFormat === 'json' ? 'JSON' : exportFormat === 'text' ? '纯文本' : 'Markdown';
+      const formatNameMap: Record<string, string> = {
+        json: 'JSON',
+        markdown: 'Markdown',
+        html: 'HTML 交互式',
+      };
+      const formatName = formatNameMap[exportFormat] || exportFormat;
       console.log(chalk.bold(`\n导出信息:`));
       console.log(`  选中项目: ${selectedProjects.length} 个`);
       console.log(`  导出格式: ${formatName}`);
@@ -799,11 +896,23 @@ projectsCmd
       const usedNames = new Set<string>();
 
       for (const projectPath of selectedProjects) {
+        // 为当前项目获取对应的会话ID
+        let projectSessionIds: string[] = [];
+
+        // 检查是否选择了会话
+        const projectSessionsMap = (exportOptions as any).projectSessionsMap as Map<string, string[]> | undefined;
+        if (projectSessionsMap && projectSessionsMap.has(projectPath)) {
+          // 用户选择了具体会话
+          projectSessionIds = projectSessionsMap.get(projectPath) || [];
+        }
+        // 如果 projectSessionIds 为空数组，则表示导出全部会话（由 filterSessions 函数处理）
+
         const result = await exportProjectSessions(
           projectPath,
           exportFormat,
           outputDir,
-          usedNames
+          usedNames,
+          { ...exportOptions, sessions: projectSessionIds }
         );
         if (result) {
           exportResults.push(result);

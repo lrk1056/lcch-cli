@@ -101,3 +101,20 @@ export interface BackupInfo {
   createdAt: Date;
   size: number;
 }
+
+/**
+ * 内容类型 - 消息内容块的类型
+ */
+export type ContentType = 'text' | 'tool_use' | 'tool_result' | 'thinking';
+
+/**
+ * 导出选项 - 控制导出哪些数据
+ */
+export interface ExportOptions {
+  /** 要导出的会话ID列表（空数组表示全部） */
+  sessions: string[];
+  /** 要导出的角色列表（空数组表示全部） */
+  roles: ('user' | 'assistant')[];
+  /** 要导出的内容类型列表（空数组表示全部） */
+  contentTypes: ContentType[];
+}

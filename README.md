@@ -213,5 +213,5 @@ lcch config stats
 - `lcch project <path>` 支持相对路径和 `~` 符号（如 `lcch project ~/workspace/project`）
 - `lcch mcp list` 按全局/项目级分类显示 MCP 服务器
 - `lcch hooks list` 按全局/项目级分类显示 hooks
-- `lcch projects export` 支持导出会话为 JSON/Markdown/Text 格式，Text 格式使用 Unicode 符号美化，工具操作按类型分组显示
+- `lcch projects export` 支持导出会话为 JSON/Markdown/HTML/Text 格式，支持交互式选择：项目、会话（按时间排序）、角色（用户/助手）、内容类型（文本/工具调用/工具结果/思考过程），默认导出全部数据，内容完整保留不截断
 - 导出默认保存到 `~/Desktop/lcch-exports`，可使用 `--output-dir` 指定目录
