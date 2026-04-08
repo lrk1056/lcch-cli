@@ -333,18 +333,101 @@ function convertToMarkdown(projectPath: string, sessions: ProjectSession[]): str
 }
 
 /**
- * 转换为纯文本格式（优雅版，使用 Unicode 符号）
+ * 将消息内容分类提取
+ */
+function categorizeMessageContent(content: unknown): {
+  texts: string[];
+  toolUses: string[];
+  toolResults: string[];
+  thinkings: string[];
+  others: string[];
+} {
+  const result = {
+    texts: [] as string[],
+    toolUses: [] as string[],
+    toolResults: [] as string[],
+    thinkings: [] as string[],
+    others: [] as string[],
+  };
+
+  if (!content) return result;
+
+  const items = Array.isArray(content) ? content : [content];
+
+  for (const item of items) {
+    if (typeof item === 'string') {
+      if (item.trim()) result.texts.push(item);
+      continue;
+    }
+
+    if (item && typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      const type = obj.type as string;
+
+      switch (type) {
+        case 'text':
+          if (obj.text) result.texts.push(String(obj.text));
+          break;
+        case 'tool_use': {
+          const toolName = obj.name || '未知工具';
+          const toolInput = obj.input || {};
+          const toolId = obj.id ? ` (${String(obj.id).split(':').pop()})` : '';
+          result.toolUses.push(`🔧 ${toolName}${toolId}`);
+          if (Object.keys(toolInput).length > 0) {
+            const inputStr = JSON.stringify(toolInput, null, 2);
+            result.toolUses.push(...inputStr.split('\n'));
+          }
+          break;
+        }
+        case 'tool_result': {
+          const toolContent = obj.content;
+          const toolError = obj.is_error ? '❌ 错误' : '';
+          const toolId = obj.tool_use_id ? ` (${String(obj.tool_use_id).split(':').pop()})` : '';
+          const header = `📋 工具结果${toolId}${toolError ? ' ' + toolError : ''}`;
+          result.toolResults.push(header);
+          if (typeof toolContent === 'string' && toolContent) {
+            result.toolResults.push(...toolContent.split('\n'));
+          } else if (toolContent) {
+            const contentStr = JSON.stringify(toolContent, null, 2);
+            result.toolResults.push(...contentStr.split('\n'));
+          }
+          break;
+        }
+        case 'thinking':
+          if (obj.thinking) {
+            result.thinkings.push('💭 思考过程');
+            result.thinkings.push(...String(obj.thinking).split('\n'));
+          }
+          break;
+        case 'redacted_thinking':
+          result.thinkings.push('🔒 [思考内容已隐藏]');
+          break;
+        case 'file_history_snapshot':
+          result.others.push('📸 文件历史快照');
+          break;
+        default:
+          if (obj.text) {
+            result.texts.push(String(obj.text));
+          } else if (type) {
+            result.others.push(`[${type}]`);
+          }
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * 转换为纯文本格式（优雅版，使用 Unicode 符号，合并显示同一消息块）
  */
 function convertToText(projectPath: string, sessions: ProjectSession[]): string {
   const projectName = path.basename(projectPath);
   const exportedAt = formatDateTime(new Date().toISOString());
   const totalMessages = sessions.reduce((sum, s) => sum + s.messages.length, 0);
 
-  // 计算标题宽度（中文字符算2个宽度）
-  const titleWidth = Math.max(
-    60,
-    projectName.length * 2 + 4
-  );
+  // 计算标题宽度
+  const titleWidth = Math.max(60, projectName.length * 2 + 4);
 
   let text = '';
 
@@ -379,8 +462,6 @@ function convertToText(projectPath: string, sessions: ProjectSession[]): string 
       const maxTime = Math.max(...timestamps);
       const minTimeStr = formatDateTime(minTime);
       const maxTimeStr = formatDateTime(maxTime);
-      // 提取时间部分
-      const minTimeOnly = minTimeStr.split(' ')[1] || minTimeStr;
       const maxTimeOnly = maxTimeStr.split(' ')[1] || maxTimeStr;
 
       text += `   🕐 ${minTimeStr} ~ ${maxTimeOnly} │ ${session.messages.length} 条消息\n`;
@@ -389,37 +470,141 @@ function convertToText(projectPath: string, sessions: ProjectSession[]): string 
     text += '\n';
     text += '─'.repeat(titleWidth) + '\n\n';
 
-    // 写入消息
-    for (let j = 0; j < session.messages.length; j++) {
-      const message = session.messages[j];
+    // 合并同一角色的连续消息
+    interface MessageBlock {
+      role: 'user' | 'assistant';
+      time: string;
+      messages: SessionMessage[];
+    }
+
+    let currentBlock: MessageBlock | null = null;
+    const blocks: MessageBlock[] = [];
+
+    for (const message of session.messages) {
+      const role = message.message?.role === 'user' ? 'user' : 'assistant';
       const time = formatDateTime(message.timestamp);
       const timeOnly = time.split(' ')[1] || time;
-      const isUser = message.message?.role === 'user';
-      const role = isUser ? '用户' : '助手';
+
+      if (!currentBlock || currentBlock.role !== role) {
+        currentBlock = { role, time: timeOnly, messages: [] };
+        blocks.push(currentBlock);
+      }
+      currentBlock.messages.push(message);
+    }
+
+    // 输出合并后的消息块
+    for (let b = 0; b < blocks.length; b++) {
+      const block = blocks[b]!;
+      const isUser = block.role === 'user';
+      const roleName = isUser ? '用户' : '助手';
       const icon = isUser ? '👤' : '🤖';
 
-      // 消息标题行
-      text += `${icon} ${role} ${timeOnly}\n`;
+      // 消息块标题
+      text += `${icon} ${roleName} ${block.time}\n`;
 
-      // 消息内容
-      const content = message.message?.content;
-      if (content) {
-        const msgText = extractMessageText(content);
-        if (msgText) {
-          // 对消息内容进行换行处理，保持缩进
-          const lines = msgText.split('\n');
-          for (const line of lines) {
-            // 空行也要保留缩进
-            text += `   ${line}\n`;
-          }
+      // 收集各类内容
+      const allTexts: string[] = [];
+      const allToolUses: string[] = [];
+      const allToolResults: string[] = [];
+      const allThinkings: string[] = [];
+      const allOthers: string[] = [];
+
+      for (const message of block.messages) {
+        const content = message.message?.content;
+        if (content) {
+          const categorized = categorizeMessageContent(content);
+          allTexts.push(...categorized.texts);
+          allToolUses.push(...categorized.toolUses);
+          allToolResults.push(...categorized.toolResults);
+          allThinkings.push(...categorized.thinkings);
+          allOthers.push(...categorized.others);
+        }
+
+        // 收集其他类型信息
+        if (message.type && message.type !== 'message') {
+          allOthers.push(`📌 类型: ${message.type}`);
         }
       }
 
-      text += '\n';
+      // 按顺序输出各类内容
+      const contentWidth = titleWidth - 6;
 
-      // 显示其他字段信息（如果有）
-      if (message.type && message.type !== 'message') {
-        text += `   📌 类型: ${message.type}\n\n`;
+      // 1. 思考过程
+      if (allThinkings.length > 0) {
+        text += `   ┌─💭 思考 ─${'─'.repeat(contentWidth - 8)}┐\n`;
+        for (const line of allThinkings) {
+          const truncated = line.length > contentWidth - 4
+            ? line.substring(0, contentWidth - 7) + '...'
+            : line;
+          text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
+        }
+        text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+      }
+
+      // 2. 文本内容
+      if (allTexts.length > 0) {
+        if (allToolUses.length > 0 || allToolResults.length > 0) {
+          text += `   ┌─💬 消息 ─${'─'.repeat(contentWidth - 8)}┐\n`;
+        }
+        for (const line of allTexts) {
+          const lines = line.split('\n');
+          for (const l of lines) {
+            const truncated = l.length > contentWidth - 4
+              ? l.substring(0, contentWidth - 7) + '...'
+              : l;
+            if (allToolUses.length > 0 || allToolResults.length > 0) {
+              text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
+            } else {
+              text += `   ${truncated}\n`;
+            }
+          }
+        }
+        if (allToolUses.length > 0 || allToolResults.length > 0) {
+          text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+        } else {
+          text += '\n';
+        }
+      }
+
+      // 3. 工具调用
+      if (allToolUses.length > 0) {
+        text += `   ┌─🔧 工具调用 ─${'─'.repeat(contentWidth - 11)}┐\n`;
+        for (const line of allToolUses) {
+          const truncated = line.length > contentWidth - 4
+            ? line.substring(0, contentWidth - 7) + '...'
+            : line;
+          text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
+        }
+        text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+      }
+
+      // 4. 工具结果
+      if (allToolResults.length > 0) {
+        text += `   ┌─📋 工具结果 ─${'─'.repeat(contentWidth - 11)}┐\n`;
+        for (const line of allToolResults) {
+          const truncated = line.length > contentWidth - 4
+            ? line.substring(0, contentWidth - 7) + '...'
+            : line;
+          text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
+        }
+        text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+      }
+
+      // 5. 其他类型
+      if (allOthers.length > 0) {
+        text += `   ┌─📎 其他 ─${'─'.repeat(contentWidth - 9)}┐\n`;
+        for (const line of allOthers) {
+          const truncated = line.length > contentWidth - 4
+            ? line.substring(0, contentWidth - 7) + '...'
+            : line;
+          text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
+        }
+        text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+      }
+
+      // 消息块分隔
+      if (b < blocks.length - 1) {
+        text += `   ···\n\n`;
       }
     }
 
