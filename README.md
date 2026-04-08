@@ -52,6 +52,15 @@ lcch projects clean --all
 
 # 强制删除所有无效项目（不确认）
 lcch projects clean --force
+
+# 导出项目会话（交互式选择项目和格式）
+lcch projects export
+
+# 导出为指定格式（json|markdown|text）
+lcch projects export --format text
+
+# 指定输出目录导出
+lcch projects export --output-dir ./exports
 ```
 
 ### 单个项目管理
@@ -161,6 +170,12 @@ lcch project /Users/lrk/workspace/my-project --sessions --delete-sessions
 # 查看单个项目的 resume 历史
 lcch project /Users/lrk/workspace/my-project --resume
 
+# 导出项目会话（交互式选择）
+lcch projects export
+
+# 导出为文本格式到指定目录
+lcch projects export --format text --output-dir ./exports
+
 # 创建备份
 lcch backup_config create
 
@@ -198,3 +213,5 @@ lcch config stats
 - `lcch project <path>` 支持相对路径和 `~` 符号（如 `lcch project ~/workspace/project`）
 - `lcch mcp list` 按全局/项目级分类显示 MCP 服务器
 - `lcch hooks list` 按全局/项目级分类显示 hooks
+- `lcch projects export` 支持导出会话为 JSON/Markdown/Text 格式，Text 格式使用 Unicode 符号美化，工具操作按类型分组显示
+- 导出默认保存到 `~/Desktop/lcch-exports`，可使用 `--output-dir` 指定目录

@@ -287,13 +287,13 @@ function convertToMarkdown(projectPath, sessions) {
     return md;
 }
 /**
- * 将消息内容分类提取
+ * 将消息内容分类提取（支持工具操作合并）
  */
 function categorizeMessageContent(content) {
     const result = {
         texts: [],
-        toolUses: [],
-        toolResults: [],
+        toolOperations: new Map(),
+        toolResults: new Map(),
         thinkings: [],
         others: [],
     };
@@ -315,29 +315,43 @@ function categorizeMessageContent(content) {
                         result.texts.push(String(obj.text));
                     break;
                 case 'tool_use': {
-                    const toolName = obj.name || '未知工具';
+                    const toolName = String(obj.name || '未知工具');
+                    const toolId = obj.id ? String(obj.id) : '';
                     const toolInput = obj.input || {};
-                    const toolId = obj.id ? ` (${String(obj.id).split(':').pop()})` : '';
-                    result.toolUses.push(`🔧 ${toolName}${toolId}`);
-                    if (Object.keys(toolInput).length > 0) {
-                        const inputStr = JSON.stringify(toolInput, null, 2);
-                        result.toolUses.push(...inputStr.split('\n'));
+                    const operation = {
+                        id: toolId,
+                        name: toolName,
+                        input: toolInput,
+                        inputStr: JSON.stringify(toolInput),
+                    };
+                    if (!result.toolOperations.has(toolName)) {
+                        result.toolOperations.set(toolName, []);
                     }
+                    result.toolOperations.get(toolName).push(operation);
                     break;
                 }
                 case 'tool_result': {
+                    const toolUseId = obj.tool_use_id ? String(obj.tool_use_id) : '';
                     const toolContent = obj.content;
-                    const toolError = obj.is_error ? '❌ 错误' : '';
-                    const toolId = obj.tool_use_id ? ` (${String(obj.tool_use_id).split(':').pop()})` : '';
-                    const header = `📋 工具结果${toolId}${toolError ? ' ' + toolError : ''}`;
-                    result.toolResults.push(header);
-                    if (typeof toolContent === 'string' && toolContent) {
-                        result.toolResults.push(...toolContent.split('\n'));
+                    const isError = !!obj.is_error;
+                    // 从 toolUseId 提取工具名称（通常是 toolu_xxx 格式）
+                    let toolName = '未知工具';
+                    if (toolUseId) {
+                        // 尝试匹配工具名称（如果有的话）
+                        const idParts = toolUseId.split(':');
+                        if (idParts.length > 1) {
+                            toolName = idParts[0];
+                        }
                     }
-                    else if (toolContent) {
-                        const contentStr = JSON.stringify(toolContent, null, 2);
-                        result.toolResults.push(...contentStr.split('\n'));
+                    const toolResult = {
+                        toolUseId,
+                        content: toolContent,
+                        isError,
+                    };
+                    if (!result.toolResults.has(toolName)) {
+                        result.toolResults.set(toolName, []);
                     }
+                    result.toolResults.get(toolName).push(toolResult);
                     break;
                 }
                 case 'thinking':
@@ -363,6 +377,142 @@ function categorizeMessageContent(content) {
         }
     }
     return result;
+}
+/**
+ * 格式化工具操作为紧凑列表
+ */
+function formatToolOperations(toolOperations, contentWidth) {
+    const lines = [];
+    let totalCount = 0;
+    for (const [toolName, operations] of toolOperations) {
+        totalCount += operations.length;
+    }
+    lines.push(`🔧 共 ${totalCount} 个工具操作`);
+    for (const [toolName, operations] of toolOperations) {
+        lines.push(`├─ ${toolName} (${operations.length}) ─${'─'.repeat(Math.max(0, contentWidth - toolName.length - 15))}`);
+        for (let i = 0; i < operations.length; i++) {
+            const op = operations[i];
+            const isLast = i === operations.length - 1;
+            const prefix = isLast ? '└─' : '├─';
+            // 提取关键参数
+            const inputSummary = summarizeToolInput(toolName, op.input);
+            const shortId = op.id.split(':').pop() || op.id.substring(0, 8);
+            const line = `${prefix} [${shortId}] ${inputSummary}`;
+            lines.push(line.length > contentWidth ? line.substring(0, contentWidth - 3) + '...' : line);
+        }
+    }
+    return lines;
+}
+/**
+ * 格式化工具结果为紧凑列表
+ */
+function formatToolResults(toolResults, contentWidth) {
+    const lines = [];
+    let totalCount = 0;
+    for (const [toolName, results] of toolResults) {
+        totalCount += results.length;
+    }
+    lines.push(`📋 共 ${totalCount} 个工具结果`);
+    for (const [toolName, results] of toolResults) {
+        lines.push(`├─ ${toolName} (${results.length}) ─${'─'.repeat(Math.max(0, contentWidth - toolName.length - 15))}`);
+        for (let i = 0; i < results.length; i++) {
+            const result = results[i];
+            const isLast = i === results.length - 1;
+            const prefix = isLast ? '└─' : '├─';
+            const shortId = result.toolUseId.split(':').pop() || result.toolUseId.substring(0, 8);
+            // 处理错误标记
+            const errorMark = result.isError ? '❌ ' : '';
+            // 提取结果摘要
+            const resultSummary = summarizeToolResult(result.content);
+            const line = `${prefix} ${errorMark}[${shortId}] ${resultSummary}`;
+            if (line.length > contentWidth) {
+                lines.push(line.substring(0, contentWidth - 3) + '...');
+            }
+            else {
+                lines.push(line);
+            }
+            // 如果有详细内容且是错误，显示更多行
+            if (result.isError && typeof result.content === 'string') {
+                const contentLines = result.content.split('\n').slice(0, 3); // 最多显示3行
+                for (let j = 0; j < contentLines.length; j++) {
+                    const contentLine = contentLines[j];
+                    const isLastContent = j === contentLines.length - 1;
+                    const contentPrefix = isLast && isLastContent ? '└─' : '│ ';
+                    const formatted = `${contentPrefix}   ${contentLine}`;
+                    lines.push(formatted.length > contentWidth ? formatted.substring(0, contentWidth - 3) + '...' : formatted);
+                }
+            }
+        }
+    }
+    return lines;
+}
+/**
+ * 摘要化工具输入
+ */
+function summarizeToolInput(toolName, input) {
+    const inputStr = JSON.stringify(input);
+    // 针对常见工具类型的摘要
+    switch (toolName.toLowerCase()) {
+        case 'read':
+            const filePath = input.file_path || input.path || '';
+            return filePath ? `读取: ${path.basename(String(filePath))}` : '读取文件';
+        case 'write':
+            const writePath = input.file_path || input.path || '';
+            return writePath ? `写入: ${path.basename(String(writePath))}` : '写入文件';
+        case 'glob':
+            const pattern = input.pattern || '';
+            return pattern ? `匹配: ${pattern}` : '匹配文件';
+        case 'grep':
+            const query = input.pattern || input.query || '';
+            return query ? `搜索: ${query}` : '搜索内容';
+        case 'bash':
+            const command = input.command || '';
+            const shortCmd = String(command).split(' ')[0];
+            return shortCmd ? `执行: ${shortCmd}` : '执行命令';
+        case 'edit':
+            const editPath = input.file_path || input.path || '';
+            return editPath ? `编辑: ${path.basename(String(editPath))}` : '编辑文件';
+        case 'webfetch':
+            const url = input.url || '';
+            return url ? `获取: ${String(url).substring(0, 30)}...` : '获取网页';
+        default:
+            // 对于未知工具，显示前两个参数
+            const keys = Object.keys(input).slice(0, 2);
+            if (keys.length === 0)
+                return '';
+            return keys.map(k => `${k}: ${String(input[k]).substring(0, 20)}`).join(', ');
+    }
+}
+/**
+ * 摘要化工具结果
+ */
+function summarizeToolResult(content) {
+    if (!content)
+        return '空结果';
+    if (typeof content === 'string') {
+        // 如果内容是文件列表
+        if (content.includes('\n') && content.split('\n').length > 1) {
+            const lines = content.split('\n').filter(l => l.trim());
+            return `${lines.length} 行内容`;
+        }
+        // 如果是单行内容
+        const summary = content.substring(0, 40);
+        return summary.length < content.length ? summary + '...' : summary;
+    }
+    if (typeof content === 'object') {
+        // 尝试提取有用信息
+        const obj = content;
+        if (obj.count !== undefined)
+            return `${obj.count} 项`;
+        if (obj.length !== undefined)
+            return `${obj.length} 项`;
+        if (obj.status)
+            return String(obj.status);
+        if (obj.result)
+            return JSON.stringify(obj.result).substring(0, 40);
+        return JSON.stringify(content).substring(0, 40);
+    }
+    return String(content).substring(0, 40);
 }
 /**
  * 转换为纯文本格式（优雅版，使用 Unicode 符号，合并显示同一消息块）
@@ -426,8 +576,8 @@ function convertToText(projectPath, sessions) {
             text += `${icon} ${roleName} ${block.time}\n`;
             // 收集各类内容
             const allTexts = [];
-            const allToolUses = [];
-            const allToolResults = [];
+            const allToolOperations = new Map();
+            const allToolResults = new Map();
             const allThinkings = [];
             const allOthers = [];
             for (const message of block.messages) {
@@ -435,8 +585,20 @@ function convertToText(projectPath, sessions) {
                 if (content) {
                     const categorized = categorizeMessageContent(content);
                     allTexts.push(...categorized.texts);
-                    allToolUses.push(...categorized.toolUses);
-                    allToolResults.push(...categorized.toolResults);
+                    // 合并工具操作
+                    for (const [toolName, operations] of categorized.toolOperations) {
+                        if (!allToolOperations.has(toolName)) {
+                            allToolOperations.set(toolName, []);
+                        }
+                        allToolOperations.get(toolName).push(...operations);
+                    }
+                    // 合并工具结果
+                    for (const [toolName, results] of categorized.toolResults) {
+                        if (!allToolResults.has(toolName)) {
+                            allToolResults.set(toolName, []);
+                        }
+                        allToolResults.get(toolName).push(...results);
+                    }
                     allThinkings.push(...categorized.thinkings);
                     allOthers.push(...categorized.others);
                 }
@@ -449,19 +611,20 @@ function convertToText(projectPath, sessions) {
             const contentWidth = titleWidth - 6;
             // 1. 思考过程
             if (allThinkings.length > 0) {
-                text += `   ┌─💭 思考 ─${'─'.repeat(contentWidth - 8)}┐\n`;
+                text += `   ┌─💭 思考 ─${'─'.repeat(Math.max(0, contentWidth - 8))}┐\n`;
                 for (const line of allThinkings) {
                     const truncated = line.length > contentWidth - 4
                         ? line.substring(0, contentWidth - 7) + '...'
                         : line;
                     text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
                 }
-                text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+                text += `   └${'─'.repeat(Math.max(0, contentWidth - 2))}┘\n\n`;
             }
             // 2. 文本内容
             if (allTexts.length > 0) {
-                if (allToolUses.length > 0 || allToolResults.length > 0) {
-                    text += `   ┌─💬 消息 ─${'─'.repeat(contentWidth - 8)}┐\n`;
+                const hasTools = allToolOperations.size > 0 || allToolResults.size > 0;
+                if (hasTools) {
+                    text += `   ┌─💬 消息 ─${'─'.repeat(Math.max(0, contentWidth - 8))}┐\n`;
                 }
                 for (const line of allTexts) {
                     const lines = line.split('\n');
@@ -469,7 +632,7 @@ function convertToText(projectPath, sessions) {
                         const truncated = l.length > contentWidth - 4
                             ? l.substring(0, contentWidth - 7) + '...'
                             : l;
-                        if (allToolUses.length > 0 || allToolResults.length > 0) {
+                        if (hasTools) {
                             text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
                         }
                         else {
@@ -477,45 +640,53 @@ function convertToText(projectPath, sessions) {
                         }
                     }
                 }
-                if (allToolUses.length > 0 || allToolResults.length > 0) {
-                    text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+                if (hasTools) {
+                    text += `   └${'─'.repeat(Math.max(0, contentWidth - 2))}┘\n\n`;
                 }
                 else {
                     text += '\n';
                 }
             }
-            // 3. 工具调用
-            if (allToolUses.length > 0) {
-                text += `   ┌─🔧 工具调用 ─${'─'.repeat(contentWidth - 11)}┐\n`;
-                for (const line of allToolUses) {
-                    const truncated = line.length > contentWidth - 4
-                        ? line.substring(0, contentWidth - 7) + '...'
-                        : line;
+            // 3. 工具调用（合并显示）
+            if (allToolOperations.size > 0) {
+                const formattedTools = formatToolOperations(allToolOperations, contentWidth - 4);
+                text += `   ┌─🔧 工具调用 ─${'─'.repeat(Math.max(0, contentWidth - 11))}┐\n`;
+                for (const line of formattedTools) {
+                    const displayLine = line.startsWith('🔧') || line.startsWith('├─') || line.startsWith('└─')
+                        ? line
+                        : `│ ${line}`;
+                    const truncated = displayLine.length > contentWidth - 4
+                        ? displayLine.substring(0, contentWidth - 7) + '...'
+                        : displayLine;
                     text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
                 }
-                text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+                text += `   └${'─'.repeat(Math.max(0, contentWidth - 2))}┘\n\n`;
             }
-            // 4. 工具结果
-            if (allToolResults.length > 0) {
-                text += `   ┌─📋 工具结果 ─${'─'.repeat(contentWidth - 11)}┐\n`;
-                for (const line of allToolResults) {
-                    const truncated = line.length > contentWidth - 4
-                        ? line.substring(0, contentWidth - 7) + '...'
-                        : line;
+            // 4. 工具结果（合并显示）
+            if (allToolResults.size > 0) {
+                const formattedResults = formatToolResults(allToolResults, contentWidth - 4);
+                text += `   ┌─📋 工具结果 ─${'─'.repeat(Math.max(0, contentWidth - 11))}┐\n`;
+                for (const line of formattedResults) {
+                    const displayLine = line.startsWith('📋') || line.startsWith('├─') || line.startsWith('└─')
+                        ? line
+                        : `│ ${line}`;
+                    const truncated = displayLine.length > contentWidth - 4
+                        ? displayLine.substring(0, contentWidth - 7) + '...'
+                        : displayLine;
                     text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
                 }
-                text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+                text += `   └${'─'.repeat(Math.max(0, contentWidth - 2))}┘\n\n`;
             }
             // 5. 其他类型
             if (allOthers.length > 0) {
-                text += `   ┌─📎 其他 ─${'─'.repeat(contentWidth - 9)}┐\n`;
+                text += `   ┌─📎 其他 ─${'─'.repeat(Math.max(0, contentWidth - 9))}┐\n`;
                 for (const line of allOthers) {
                     const truncated = line.length > contentWidth - 4
                         ? line.substring(0, contentWidth - 7) + '...'
                         : line;
                     text += `   │ ${truncated.padEnd(contentWidth - 4)}│\n`;
                 }
-                text += `   └${'─'.repeat(contentWidth - 2)}┘\n\n`;
+                text += `   └${'─'.repeat(Math.max(0, contentWidth - 2))}┘\n\n`;
             }
             // 消息块分隔
             if (b < blocks.length - 1) {
