@@ -97,7 +97,7 @@ async function readProjectSessions(projectPath) {
  */
 function generateExportFileName(projectPath, format, usedNames) {
     const baseName = path.basename(projectPath);
-    const ext = format === 'json' ? 'json' : format === 'text' ? 'txt' : 'md';
+    const ext = format === 'json' ? 'json' : format === 'html' ? 'html' : format === 'text' ? 'txt' : 'md';
     const suffix = '-sessions';
     let fileName = `${baseName}${suffix}.${ext}`;
     if (!usedNames.has(fileName)) {
@@ -221,14 +221,63 @@ function extractMessageText(content) {
     return String(content);
 }
 /**
+/**
+ * 过滤单条消息的内容块
+ */
+function filterMessageContent(content, options) {
+    // 如果没有内容类型过滤条件，则返回全部
+    if (options.contentTypes.length === 0) {
+        return content;
+    }
+    return content.filter(item => {
+        if (!item || typeof item !== 'object')
+            return false;
+        return options.contentTypes.includes(item.type);
+    });
+}
+/**
+ * 过滤消息列表
+ */
+function filterMessages(messages, options) {
+    // 如果没有角色和内容类型过滤条件，则返回全部
+    if (options.roles.length === 0 && options.contentTypes.length === 0) {
+        return messages;
+    }
+    return messages.map(msg => {
+        // 如果指定了角色过滤
+        if (options.roles.length > 0) {
+            const msgRole = msg.message?.role;
+            if (msgRole && !options.roles.includes(msgRole)) {
+                return { ...msg, message: undefined }; // 移除消息内容但保留记录
+            }
+        }
+        // 如果指定了内容类型过滤
+        if (options.contentTypes.length > 0 && msg.message?.content) {
+            return {
+                ...msg,
+                message: {
+                    ...msg.message,
+                    content: filterMessageContent(msg.message.content, options),
+                },
+            };
+        }
+        return msg;
+    });
+}
+/**
  * 转换为 JSON 格式
  */
-function convertToJson(projectPath, sessions) {
+function convertToJson(projectPath, sessions, options = { sessions: [], roles: [], contentTypes: [] }) {
+    // 对每个会话的消息进行过滤
+    const filteredSessions = sessions.map(session => ({
+        ...session,
+        messages: filterMessages(session.messages, options),
+    }));
     const exportData = {
         projectPath,
         exportedAt: new Date().toISOString(),
         sessionCount: sessions.length,
-        sessions: sessions.map(session => ({
+        sessions: filteredSessions.map(session => ({
             sessionId: session.sessionId,
             messageCount: session.messages.length,
             messages: session.messages,
@@ -239,7 +288,12 @@ function convertToJson(projectPath, sessions) {
 /**
  * 转换为 Markdown 格式
  */
-function convertToMarkdown(projectPath, sessions) {
+function convertToMarkdown(projectPath, sessions, options = { sessions: [], roles: [], contentTypes: [] }) {
+    // 对每个会话的消息进行过滤
+    const filteredSessions = sessions.map(session => ({
+        ...session,
+        messages: filterMessages(session.messages, options),
+    }));
     const projectName = path.basename(projectPath);
     const exportedAt = formatDateTime(new Date().toISOString());
     let md = `# ${projectName} 会话导出\n\n`;
@@ -247,9 +301,9 @@ function convertToMarkdown(projectPath, sessions) {
     md += `**导出时间**: ${exportedAt}\n\n`;
     md += `**会话数量**: ${sessions.length}\n\n`;
     md += `---\n\n`;
-    for (let i = 0; i < sessions.length; i++) {
-        const session = sessions[i];
-        const isLastSession = i === sessions.length - 1;
+    for (let i = 0; i < filteredSessions.length; i++) {
+        const session = filteredSessions[i];
+        const isLastSession = i === filteredSessions.length - 1;
         md += `## Session ${i + 1}: ${session.sessionId}\n\n`;
         // 计算会话时间范围
         const timestamps = session.messages
@@ -517,10 +571,15 @@ function summarizeToolResult(content) {
 /**
  * 转换为纯文本格式（优雅版，使用 Unicode 符号，合并显示同一消息块）
  */
-function convertToText(projectPath, sessions) {
+function convertToText(projectPath, sessions, options = { sessions: [], roles: [], contentTypes: [] }) {
+    // 对每个会话的消息进行过滤
+    const filteredSessions = sessions.map(session => ({
+        ...session,
+        messages: filterMessages(session.messages, options),
+    }));
     const projectName = path.basename(projectPath);
     const exportedAt = formatDateTime(new Date().toISOString());
-    const totalMessages = sessions.reduce((sum, s) => sum + s.messages.length, 0);
+    const totalMessages = filteredSessions.reduce((sum, s) => sum + s.messages.length, 0);
     // 计算标题宽度
     const titleWidth = Math.max(60, projectName.length * 2 + 4);
     let text = '';
@@ -534,9 +593,9 @@ function convertToText(projectPath, sessions) {
     text += `💬 ${sessions.length} 个会话, ${totalMessages} 条消息\n\n`;
     // 分隔线
     text += '─'.repeat(titleWidth) + '\n\n';
-    for (let i = 0; i < sessions.length; i++) {
-        const session = sessions[i];
-        const isLastSession = i === sessions.length - 1;
+    for (let i = 0; i < filteredSessions.length; i++) {
+        const session = filteredSessions[i];
+        const isLastSession = i === filteredSessions.length - 1;
         // 会话标题
         text += `🔷 会话 ${i + 1} │ ${session.sessionId}\n`;
         // 计算会话时间范围
@@ -703,30 +762,424 @@ function convertToText(projectPath, sessions) {
     return text;
 }
 /**
+ * 转换为 HTML 交互式格式
+ */
+function convertToHtml(projectPath, sessions, options = { sessions: [], roles: [], contentTypes: [] }) {
+    // 对每个会话的消息进行过滤
+    const filteredSessions = sessions.map(session => ({
+        ...session,
+        messages: filterMessages(session.messages, options),
+    }));
+    const projectName = path.basename(projectPath);
+    const exportedAt = new Date().toISOString();
+    const totalMessages = filteredSessions.reduce((sum, s) => sum + s.messages.length, 0);
+    let html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(projectName)} - 会话导出</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      line-height: 1.6;
+      color: #333;
+      background: #f5f5f5;
+      padding: 20px;
+    }
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      overflow: hidden;
+    }
+    .header {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 30px;
+    }
+    .header h1 {
+      font-size: 24px;
+      margin-bottom: 10px;
+    }
+    .header .meta {
+      opacity: 0.9;
+      font-size: 14px;
+    }
+    .stats {
+      display: flex;
+      gap: 20px;
+      margin-top: 15px;
+    }
+    .stats .stat {
+      background: rgba(255,255,255,0.2);
+      padding: 8px 15px;
+      border-radius: 20px;
+      font-size: 14px;
+    }
+    .session {
+      border-bottom: 1px solid #eee;
+    }
+    .session:last-child {
+      border-bottom: none;
+    }
+    .session-header {
+      background: #f8f9fa;
+      padding: 15px 20px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      transition: background 0.2s;
+    }
+    .session-header:hover {
+      background: #e9ecef;
+    }
+    .session-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .session-title .icon {
+      width: 30px;
+      height: 30px;
+      background: #667eea;
+      color: white;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+    }
+    .session-title .session-id {
+      color: #666;
+      font-size: 14px;
+    }
+    .session-title .time-range {
+      color: #999;
+      font-size: 12px;
+    }
+    .session-title .message-count {
+      background: #e9ecef;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 12px;
+      color: #666;
+    }
+    .toggle-icon {
+      color: #999;
+      transition: transform 0.3s;
+    }
+    .session.collapsed .toggle-icon {
+      transform: rotate(-90deg);
+    }
+    .session.collapsed .session-content {
+      display: none;
+    }
+    .session-content {
+      padding: 20px;
+    }
+    .message {
+      margin-bottom: 20px;
+      padding: 15px;
+      border-radius: 8px;
+      background: #f8f9fa;
+    }
+    .message.user {
+      background: #e3f2fd;
+      margin-left: 40px;
+    }
+    .message.assistant {
+      background: #f3e5f5;
+      margin-right: 40px;
+    }
+    .message-header {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: #666;
+    }
+    .message-header .role {
+      font-weight: bold;
+    }
+    .message-content {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .tool-use {
+      background: #fff3e0;
+      border: 1px solid #ffb74d;
+      border-radius: 6px;
+      padding: 10px;
+      margin: 10px 0;
+      font-family: monospace;
+      font-size: 13px;
+    }
+    .tool-result {
+      background: #e8f5e9;
+      border: 1px solid #81c784;
+      border-radius: 6px;
+      padding: 10px;
+      margin: 10px 0;
+      font-family: monospace;
+      font-size: 13px;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+    .tool-result.error {
+      background: #ffebee;
+      border-color: #ef5350;
+    }
+    .thinking {
+      background: #f5f5f5;
+      border-left: 3px solid #9e9e9e;
+      padding: 10px;
+      margin: 10px 0;
+      font-style: italic;
+      color: #666;
+    }
+    code {
+      background: #f5f5f5;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 13px;
+    }
+    pre {
+      background: #263238;
+      color: #fff;
+      padding: 15px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 13px;
+    }
+    pre code {
+      background: none;
+      padding: 0;
+      color: inherit;
+    }
+    .session-divider {
+      height: 1px;
+      background: linear-gradient(to right, transparent, #ddd, transparent);
+      margin: 20px 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>📁 ${escapeHtml(projectName)}</h1>
+      <div class="meta">
+        <div>📂 ${escapeHtml(projectPath)}</div>
+        <div>📅 导出时间: ${formatDateTime(new Date(exportedAt).getTime())}</div>
+      </div>
+      <div class="stats">
+        <div class="stat">💬 ${filteredSessions.length} 个会话</div>
+        <div class="stat">📝 ${totalMessages} 条消息</div>
+      </div>
+    </div>
+`;
+    // 添加会话
+    for (let i = 0; i < filteredSessions.length; i++) {
+        const session = filteredSessions[i];
+        // 计算会话时间范围
+        const timestamps = session.messages
+            .map(m => m.timestamp)
+            .filter(Boolean)
+            .map(t => new Date(t).getTime());
+        let timeRange = '';
+        if (timestamps.length > 0) {
+            const minTime = formatDateTime(Math.min(...timestamps));
+            const maxTime = formatDateTime(Math.max(...timestamps));
+            timeRange = `${minTime.split(' ')[0]} ~ ${maxTime.split(' ')[0]}`;
+        }
+        html += `
+    <div class="session" id="session-${i}">
+      <div class="session-header" onclick="toggleSession(${i})">
+        <div class="session-title">
+          <div class="icon">${i + 1}</div>
+          <div>
+            <div class="session-id">${escapeHtml(session.sessionId)}</div>
+            <div class="time-range">${escapeHtml(timeRange)}</div>
+          </div>
+          <div class="message-count">${session.messages.length} 条消息</div>
+        </div>
+        <div class="toggle-icon">▼</div>
+      </div>
+      <div class="session-content">
+`;
+        // 添加消息
+        for (const message of session.messages) {
+            const role = message.message?.role === 'user' ? 'user' : 'assistant';
+            const roleName = role === 'user' ? '用户' : '助手';
+            const time = formatDateTime(message.timestamp);
+            html += `
+        <div class="message ${role}">
+          <div class="message-header">
+            <span class="role">${roleName}</span>
+            <span class="time">${escapeHtml(time)}</span>
+          </div>
+          <div class="message-content">
+`;
+            const content = message.message?.content;
+            if (content) {
+                html += formatHtmlContent(content);
+            }
+            html += `
+          </div>
+        </div>
+`;
+        }
+        html += `
+      </div>
+    </div>
+`;
+    }
+    html += `
+  </div>
+  <script>
+    function toggleSession(index) {
+      const session = document.getElementById('session-' + index);
+      session.classList.toggle('collapsed');
+    }
+  </script>
+</body>
+</html>
+`;
+    return html;
+}
+/**
+ * 转义 HTML 特殊字符
+ */
+function escapeHtml(text) {
+    const map = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;',
+    };
+    return text.replace(/[&<>"']/g, m => map[m]);
+}
+/**
+ * 格式化 HTML 内容
+ */
+function formatHtmlContent(content) {
+    if (!content)
+        return '';
+    if (typeof content === 'string') {
+        return escapeHtml(content);
+    }
+    if (Array.isArray(content)) {
+        return content
+            .map((item) => {
+            if (typeof item === 'string') {
+                return escapeHtml(item);
+            }
+            if (item && typeof item === 'object') {
+                const obj = item;
+                const type = obj.type;
+                switch (type) {
+                    case 'text':
+                        return obj.text ? `<p>${escapeHtml(String(obj.text))}</p>` : '';
+                    case 'tool_use': {
+                        const toolName = obj.name || '未知工具';
+                        const toolInput = obj.input || {};
+                        return `
+                <div class="tool-use">
+                  <strong>🔧 工具: ${escapeHtml(String(toolName))}</strong>
+                  <pre><code>${escapeHtml(JSON.stringify(toolInput, null, 2))}</code></pre>
+                </div>
+              `;
+                    }
+                    case 'tool_result': {
+                        const toolContent = obj.content;
+                        const isError = !!obj.is_error;
+                        let contentStr = '';
+                        if (typeof toolContent === 'string') {
+                            contentStr = escapeHtml(toolContent);
+                        }
+                        else if (toolContent) {
+                            contentStr = `<pre><code>${escapeHtml(JSON.stringify(toolContent, null, 2))}</code></pre>`;
+                        }
+                        return `
+                <div class="tool-result ${isError ? 'error' : ''}">
+                  <strong>📋 工具结果 ${isError ? '❌ 错误' : ''}</strong>
+                  ${contentStr}
+                </div>
+              `;
+                    }
+                    case 'thinking':
+                        return obj.thinking
+                            ? `<div class="thinking">💭 ${escapeHtml(String(obj.thinking))}</div>`
+                            : '';
+                    case 'redacted_thinking':
+                        return '<div class="thinking">🔒 [思考内容已隐藏]</div>';
+                    case 'file-history-snapshot':
+                        return '<div>📸 文件历史快照</div>';
+                    default:
+                        return obj.text ? `<p>${escapeHtml(String(obj.text))}</p>` : '';
+                }
+            }
+            return '';
+        })
+            .join('\n');
+    }
+    return '';
+}
+/**
+ * 过滤会话列表
+ */
+function filterSessions(sessions, options) {
+    // 如果指定了会话ID，则只导出指定的会话
+    let filteredSessions = sessions;
+    if (options.sessions.length > 0) {
+        const sessionSet = new Set(options.sessions);
+        filteredSessions = sessions.filter(s => sessionSet.has(s.sessionId));
+    }
+    return filteredSessions;
+}
+/**
  * 导出单个项目的会话
  */
-async function exportProjectSessions(projectPath, format, outputDir, usedNames) {
+async function exportProjectSessions(projectPath, format, outputDir, usedNames, options = { sessions: [], roles: [], contentTypes: [] }) {
     // 读取项目的所有会话
-    const sessions = await readProjectSessions(projectPath);
+    let sessions = await readProjectSessions(projectPath);
     if (sessions.length === 0) {
         return null;
     }
-    // 生成文件名
+    // 根据选项过滤会话
+    sessions = filterSessions(sessions, options);
+    if (sessions.length === 0) {
+        return null;
+    }
+    // 生成文件名（处理新格式的文件扩展名）
     const fileName = generateExportFileName(projectPath, format, usedNames);
     const fullPath = path.join(outputDir, fileName);
     // 生成导出内容
     let content;
     let messageCount = 0;
     if (format === 'json') {
-        content = convertToJson(projectPath, sessions);
+        content = convertToJson(projectPath, sessions, options);
+        messageCount = sessions.reduce((sum, s) => sum + s.messages.length, 0);
+    }
+    else if (format === 'html') {
+        content = convertToHtml(projectPath, sessions, options);
         messageCount = sessions.reduce((sum, s) => sum + s.messages.length, 0);
     }
     else if (format === 'text') {
-        content = convertToText(projectPath, sessions);
+        content = convertToText(projectPath, sessions, options);
         messageCount = sessions.reduce((sum, s) => sum + s.messages.length, 0);
     }
     else {
-        content = convertToMarkdown(projectPath, sessions);
+        content = convertToMarkdown(projectPath, sessions, options);
         messageCount = sessions.reduce((sum, s) => sum + s.messages.length, 0);
     }
     // 写入文件
