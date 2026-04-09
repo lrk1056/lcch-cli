@@ -383,6 +383,11 @@ ${chalk_1.default.bold('常用命令:')}
     ${chalk_1.default.cyan('lcch backup_config restore')}     恢复备份
     ${chalk_1.default.cyan('lcch backup_config delete')}      删除备份
 
+  ${chalk_1.default.bold('缓存管理:')}
+    ${chalk_1.default.cyan('lcch cache')}                     查看缓存信息
+    ${chalk_1.default.cyan('lcch cache --json')}             以 JSON 格式输出
+    ${chalk_1.default.cyan('lcch scan-secrets')}             扫描缓存中的密钥
+
   ${chalk_1.default.bold('配置信息:')}
     ${chalk_1.default.cyan('lcch config path')}               显示配置文件路径
     ${chalk_1.default.cyan('lcch config stats')}              显示详细统计信息
@@ -396,6 +401,7 @@ ${chalk_1.default.bold('查看子命令帮助:')}
     ${chalk_1.default.cyan('lcch projects list -h')}          查看 list 子命令帮助
     ${chalk_1.default.cyan('lcch project -h')}                查看 project 命令帮助
     ${chalk_1.default.cyan('lcch backup_config -h')}          查看 backup_config 命令帮助
+    ${chalk_1.default.cyan('lcch cache -h')}                  查看 cache 命令帮助
 `);
 // ============================================================
 // projects 子命令 - 项目管理
@@ -1310,6 +1316,193 @@ mcpCmd
         console.log(chalk_1.default.bold('汇总:'));
         console.log(`  ${chalk_1.default.blue('全局:')} ${global.length} 个`);
         console.log(`  ${chalk_1.default.green('项目级:')} ${project.size} 个项目，${mcpServers.length - global.length} 个服务器`);
+        console.log();
+    }
+    catch (error) {
+        console.error(chalk_1.default.red(`错误: ${error.message}`));
+        process.exit(1);
+    }
+});
+// ============================================================
+// cache 子命令 - 缓存管理
+// ============================================================
+const cacheCmd = commander_1.program
+    .command('cache')
+    .description('查看 Claude Code 缓存信息')
+    .option('--json', '以 JSON 格式输出', false)
+    .addHelpText('after', `
+${chalk_1.default.bold('子命令:')}
+  ${chalk_1.default.cyan('scan-secrets')} 扫描缓存中的敏感信息
+
+${chalk_1.default.bold('示例:')}
+  ${chalk_1.default.cyan('lcch cache')}              查看所有缓存信息
+  ${chalk_1.default.cyan('lcch cache --json')}        以 JSON 格式输出
+  ${chalk_1.default.cyan('lcch scan-secrets')}        扫描缓存中的密钥（独立命令）
+`);
+// lcch cache - 查看缓存信息
+cacheCmd
+    .action(async (options) => {
+    try {
+        const caches = await (0, scanner_1.getCacheInfo)();
+        const promptCacheStats = await (0, scanner_1.getPromptCacheStats)();
+        if (options.json) {
+            // JSON 格式输出
+            console.log(JSON.stringify({
+                caches: caches.map(c => ({
+                    name: c.name,
+                    description: c.description,
+                    path: c.path,
+                    fileCount: c.fileCount,
+                    totalSize: c.totalSize,
+                    lastModified: c.lastModified?.toISOString(),
+                })),
+                promptCacheStats: promptCacheStats || undefined,
+            }, null, 2));
+            return;
+        }
+        // 表格形式输出
+        console.log(chalk_1.default.bold('\n📦 Claude Code 缓存信息\n'));
+        // 计算总缓存大小
+        const totalCacheSize = caches.reduce((sum, c) => sum + c.totalSize, 0);
+        // 显示各类缓存
+        if (caches.length === 0) {
+            console.log(chalk_1.default.yellow('没有发现缓存文件'));
+        }
+        else {
+            for (const cache of caches) {
+                const sizeStr = (0, backup_1.formatFileSize)(cache.totalSize);
+                const countStr = cache.fileCount === 1
+                    ? '1 个文件'
+                    : `${cache.fileCount} 个文件`;
+                const dateStr = cache.lastModified
+                    ? chalk_1.default.gray(`最后更新: ${(0, scanner_1.formatRelativeTime)(cache.lastModified.getTime())}`)
+                    : '';
+                console.log(`${chalk_1.default.cyan('•')} ${chalk_1.default.bold(cache.name)}`);
+                console.log(`    ${chalk_1.default.gray(cache.description)}`);
+                console.log(`    ${chalk_1.default.gray('路径:')} ${cache.path}`);
+                console.log(`    ${chalk_1.default.gray(`大小: ${sizeStr} | ${countStr}`)} ${dateStr}`);
+                console.log();
+            }
+            // 汇总
+            console.log(chalk_1.default.bold('─────────────────────────────────────'));
+            console.log(chalk_1.default.bold('  缓存汇总'));
+            console.log(chalk_1.default.bold('─────────────────────────────────────'));
+            console.log(`  缓存类型:  ${caches.length} 种`);
+            console.log(`  总大小:    ${chalk_1.default.yellow((0, backup_1.formatFileSize)(totalCacheSize))}`);
+            console.log(chalk_1.default.bold('─────────────────────────────────────'));
+        }
+        // 显示 API Prompt 缓存统计
+        if (promptCacheStats) {
+            console.log(chalk_1.default.bold('\n\n🔄 API Prompt 缓存统计\n'));
+            for (const [model, stats] of Object.entries(promptCacheStats.modelUsage)) {
+                console.log(chalk_1.default.blue.bold(`  模型: ${model}`));
+                console.log(`    输入 Tokens:       ${chalk_1.default.cyan(formatNumber(stats.inputTokens))}`);
+                console.log(`    输出 Tokens:       ${chalk_1.default.cyan(formatNumber(stats.outputTokens))}`);
+                console.log(`    ${chalk_1.default.green('缓存读取 Tokens:')} ${chalk_1.default.green(formatNumber(stats.cacheReadInputTokens))}`);
+                console.log(`    ${chalk_1.default.yellow('缓存创建 Tokens:')} ${chalk_1.default.yellow(formatNumber(stats.cacheCreationInputTokens))}`);
+                console.log(`    费用:              ${chalk_1.default.yellow('$' + stats.costUSD.toFixed(4))}`);
+                // 计算缓存命中率
+                const totalInput = stats.inputTokens + stats.cacheReadInputTokens;
+                if (totalInput > 0) {
+                    const cacheHitRate = (stats.cacheReadInputTokens / totalInput * 100).toFixed(1);
+                    console.log(`    缓存命中率:        ${chalk_1.default.cyan(cacheHitRate + '%')}`);
+                }
+                console.log();
+            }
+        }
+        console.log();
+    }
+    catch (error) {
+        console.error(chalk_1.default.red(`错误: ${error.message}`));
+        process.exit(1);
+    }
+});
+// ============================================================
+// scan-secrets 子命令 - 扫描缓存中的密钥
+// ============================================================
+const scanSecretsCmd = commander_1.program
+    .command('scan-secrets')
+    .description('扫描 Claude Code 缓存中的敏感信息（如 API 密钥）')
+    .option('--json', '以 JSON 格式输出', false)
+    .option('--show', '显示完整密钥（不安全，仅供调试）', false)
+    .addHelpText('after', `
+${chalk_1.default.bold('说明:')}
+  扫描 Claude Code 缓存目录中的敏感信息，包括：
+  - API 密钥（Anthropic、OpenAI、GitHub 等）
+  - 数据库连接字符串
+  - JWT 令牌
+  - 私钥文件
+  - MCP 服务器认证信息
+
+  扫描位置：
+  - ~/.claude/settings.json
+  - ~/.claude/projects/
+  - ~/.claude/history.jsonl
+  - ~/.claude/session-env/
+
+${chalk_1.default.bold('示例:')}
+  ${chalk_1.default.cyan('lcch scan-secrets')}       扫描缓存中的密钥
+  ${chalk_1.default.cyan('lcch scan-secrets --json')} 以 JSON 格式输出
+`);
+// lcch cache scan-secrets - 扫描密钥
+scanSecretsCmd
+    .action(async (options) => {
+    try {
+        console.log(chalk_1.default.bold('\n🔍 正在扫描缓存中的敏感信息...\n'));
+        const findings = await (0, scanner_1.scanCacheSecrets)();
+        if (options.json) {
+            // JSON 格式输出
+            console.log(JSON.stringify({
+                total: findings.length,
+                findings: findings.map(f => ({
+                    type: f.type,
+                    description: f.description,
+                    path: f.path,
+                    line: f.line,
+                    masked: f.masked,
+                })),
+            }, null, 2));
+            return;
+        }
+        // 表格形式输出
+        if (findings.length === 0) {
+            console.log(chalk_1.default.green('✓ 未发现敏感信息'));
+            console.log(chalk_1.default.gray('  扫描了以下位置:'));
+            console.log(chalk_1.default.gray('    - ~/.claude/settings.json'));
+            console.log(chalk_1.default.gray('    - ~/.claude/projects/'));
+            console.log(chalk_1.default.gray('    - ~/.claude/history.jsonl'));
+            console.log(chalk_1.default.gray('    - ~/.claude/session-env/'));
+        }
+        else {
+            console.log(chalk_1.default.red.bold(`\n⚠️ 发现 ${findings.length} 处敏感信息:\n`));
+            // 按类型分组
+            const byType = new Map();
+            for (const finding of findings) {
+                const list = byType.get(finding.type) || [];
+                list.push(finding);
+                byType.set(finding.type, list);
+            }
+            for (const [type, typeFindings] of byType) {
+                console.log(chalk_1.default.red.bold(`\n  🔑 ${type} (${typeFindings.length} 处)`));
+                for (const finding of typeFindings) {
+                    const relativePath = finding.path.replace(os.homedir(), '~');
+                    const lineInfo = finding.line ? `:${finding.line}` : '';
+                    console.log(`     ${chalk_1.default.gray(relativePath)}${chalk_1.default.gray(lineInfo)}`);
+                    console.log(`       ${chalk_1.default.gray('匹配内容:')} ${chalk_1.default.yellow(finding.masked)}`);
+                    if (options.show) {
+                        console.log(`       ${chalk_1.default.red('完整内容:')} ${finding.context}`);
+                    }
+                }
+            }
+            console.log(chalk_1.default.bold('\n─────────────────────────────────────'));
+            console.log(chalk_1.default.bold('  安全建议'));
+            console.log(chalk_1.default.bold('─────────────────────────────────────'));
+            console.log(chalk_1.default.yellow('  1. 定期清理会话历史和 resume 数据'));
+            console.log(chalk_1.default.yellow('  2. 使用环境变量而非硬编码密钥'));
+            console.log(chalk_1.default.yellow('  3. 定期轮换 API 密钥'));
+            console.log(chalk_1.default.yellow('  4. 考虑在 ~/.claude/settings.json 中使用密钥前缀'));
+            console.log(chalk_1.default.bold('─────────────────────────────────────'));
+        }
         console.log();
     }
     catch (error) {

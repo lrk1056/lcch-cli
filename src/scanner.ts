@@ -1008,3 +1008,591 @@ export async function calculateGlobalStats(config: ClaudeConfig): Promise<Global
     companionInfo,
   };
 }
+
+/**
+ * 缓存信息类型
+ */
+export interface CacheInfo {
+  name: string;
+  description: string;
+  path: string;
+  fileCount: number;
+  totalSize: number;
+  lastModified?: Date;
+}
+
+/**
+ * API Prompt 缓存统计
+ */
+export interface PromptCacheStats {
+  cacheReadInputTokens: number;
+  cacheCreationInputTokens: number;
+  modelUsage: Record<string, {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadInputTokens: number;
+    cacheCreationInputTokens: number;
+    costUSD: number;
+  }>;
+}
+
+/**
+ * 获取各类缓存信息
+ */
+export async function getCacheInfo(): Promise<CacheInfo[]> {
+  const claudeDir = path.join(os.homedir(), '.claude');
+  const caches: CacheInfo[] = [];
+
+  // 1. 统计缓存 (stats-cache.json)
+  const statsCachePath = path.join(claudeDir, 'stats-cache.json');
+  if (await fs.pathExists(statsCachePath)) {
+    const stat = await fs.stat(statsCachePath);
+    const content = await fs.readFile(statsCachePath, 'utf-8');
+    const data = JSON.parse(content);
+
+    caches.push({
+      name: 'stats-cache',
+      description: '使用统计缓存（每日活动、Token 消耗、会话统计等）',
+      path: statsCachePath,
+      fileCount: 1,
+      totalSize: stat.size,
+      lastModified: stat.mtime,
+    });
+  }
+
+  // 2. 文件历史缓存 (file-history/)
+  const fileHistoryPath = path.join(claudeDir, 'file-history');
+  if (await fs.pathExists(fileHistoryPath)) {
+    const { fileCount, totalSize, lastModified } = await getDirectorySize(fileHistoryPath);
+    caches.push({
+      name: 'file-history',
+      description: '文件修改历史版本缓存',
+      path: fileHistoryPath,
+      fileCount,
+      totalSize,
+      lastModified,
+    });
+  }
+
+  // 3. 粘贴缓存 (paste-cache/)
+  const pasteCachePath = path.join(claudeDir, 'paste-cache');
+  if (await fs.pathExists(pasteCachePath)) {
+    const { fileCount, totalSize, lastModified } = await getDirectorySize(pasteCachePath);
+    caches.push({
+      name: 'paste-cache',
+      description: '粘贴内容临时缓存',
+      path: pasteCachePath,
+      fileCount,
+      totalSize,
+      lastModified,
+    });
+  }
+
+  // 4. Shell 快照缓存 (shell-snapshots/)
+  const shellSnapshotsPath = path.join(claudeDir, 'shell-snapshots');
+  if (await fs.pathExists(shellSnapshotsPath)) {
+    const { fileCount, totalSize, lastModified } = await getDirectorySize(shellSnapshotsPath);
+    caches.push({
+      name: 'shell-snapshots',
+      description: 'Shell 环境快照缓存',
+      path: shellSnapshotsPath,
+      fileCount,
+      totalSize,
+      lastModified,
+    });
+  }
+
+  // 5. 通用缓存目录 (cache/)
+  const cacheDirPath = path.join(claudeDir, 'cache');
+  if (await fs.pathExists(cacheDirPath)) {
+    const { fileCount, totalSize, lastModified } = await getDirectorySize(cacheDirPath);
+    caches.push({
+      name: 'cache',
+      description: '通用缓存目录（更新日志等）',
+      path: cacheDirPath,
+      fileCount,
+      totalSize,
+      lastModified,
+    });
+  }
+
+  // 6. 会话环境缓存 (session-env/)
+  const sessionEnvPath = path.join(claudeDir, 'session-env');
+  if (await fs.pathExists(sessionEnvPath)) {
+    const { fileCount, totalSize, lastModified } = await getDirectorySize(sessionEnvPath);
+    caches.push({
+      name: 'session-env',
+      description: '会话环境变量缓存',
+      path: sessionEnvPath,
+      fileCount,
+      totalSize,
+      lastModified,
+    });
+  }
+
+  return caches;
+}
+
+/**
+ * 获取目录的总大小和文件数
+ */
+async function getDirectorySize(dirPath: string): Promise<{
+  fileCount: number;
+  totalSize: number;
+  lastModified?: Date;
+}> {
+  let fileCount = 0;
+  let totalSize = 0;
+  let lastModified: Date | undefined;
+
+  async function walkDir(dir: string): Promise<void> {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walkDir(fullPath);
+      } else if (entry.isFile()) {
+        fileCount++;
+        const stat = await fs.stat(fullPath);
+        totalSize += stat.size;
+        if (!lastModified || stat.mtime > lastModified) {
+          lastModified = stat.mtime;
+        }
+      }
+    }
+  }
+
+  await walkDir(dirPath);
+  return { fileCount, totalSize, lastModified };
+}
+
+/**
+ * 获取 API Prompt 缓存统计
+ */
+export async function getPromptCacheStats(): Promise<PromptCacheStats | null> {
+  const statsCachePath = path.join(os.homedir(), '.claude', 'stats-cache.json');
+
+  if (!await fs.pathExists(statsCachePath)) {
+    return null;
+  }
+
+  try {
+    const content = await fs.readFile(statsCachePath, 'utf-8');
+    const data = JSON.parse(content);
+
+    if (!data.modelUsage) {
+      return null;
+    }
+
+    // 处理模型名称中的特殊字符
+    const modelUsage: Record<string, PromptCacheStats['modelUsage'][string]> = {};
+    for (const [modelKey, usage] of Object.entries(data.modelUsage as Record<string, any>)) {
+      const key = modelKey.replace(/@@/g, '.'); // Claude 可能用 @@ 替代 .
+      modelUsage[key] = {
+        inputTokens: usage.inputTokens || 0,
+        outputTokens: usage.outputTokens || 0,
+        cacheReadInputTokens: usage.cacheReadInputTokens || 0,
+        cacheCreationInputTokens: usage.cacheCreationInputTokens || 0,
+        costUSD: usage.costUSD || 0,
+      };
+    }
+
+    // 获取缓存读取和创建的总数
+    let cacheReadInputTokens = 0;
+    let cacheCreationInputTokens = 0;
+    for (const usage of Object.values(modelUsage)) {
+      cacheReadInputTokens += usage.cacheReadInputTokens;
+      cacheCreationInputTokens += usage.cacheCreationInputTokens;
+    }
+
+    return {
+      cacheReadInputTokens,
+      cacheCreationInputTokens,
+      modelUsage,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 扫描到的密钥信息
+ */
+export interface SecretFinding {
+  type: string;
+  description: string;
+  path: string;
+  line?: number;
+  context: string;
+  masked: string;
+}
+
+/**
+ * 密钥模式定义
+ */
+interface SecretPattern {
+  name: string;
+  description: string;
+  // 检测模式（正则）
+  patterns: RegExp[];
+  // 文件扩展名白名单
+  allowedExtensions: string[];
+  // 文件/目录黑名单
+  excludePatterns: string[];
+}
+
+const SECRET_PATTERNS: SecretPattern[] = [
+  {
+    name: 'Anthropic API Key',
+    description: 'Anthropic/Claude API 密钥',
+    patterns: [
+      /sk-(?:sp-)?[a-zA-Z0-9]{20,}/,
+      /ANTHROPIC_AUTH_TOKEN["']?\s*[:=]\s*["']?(sk-[^"'$\s]+)/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.toml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'OpenAI API Key',
+    description: 'OpenAI API 密钥',
+    patterns: [
+      /sk-[a-zA-Z0-9]{20,}/,
+      /OPENAI_API_KEY["']?\s*[:=]\s*["']?(sk-[^"'$\s]+)/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.toml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'GitHub Token',
+    description: 'GitHub 访问令牌',
+    patterns: [
+      /ghp_[a-zA-Z0-9]{36}/,
+      /gho_[a-zA-Z0-9]{36}/,
+      /ghu_[a-zA-Z0-9]{36}/,
+      /ghs_[a-zA-Z0-9]{36}/,
+      /ghr_[a-zA-Z0-9]{36}/,
+      /github_pat_[a-zA-Z0-9_]{22,}/,
+      /GITHUB_TOKEN["']?\s*[:=]\s*["']?(ghp_[^"'$\s]+)/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.toml', '.txt', '.sh'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'AWS Access Key',
+    description: 'AWS 访问密钥',
+    patterns: [
+      /AKIA[0-9A-Z]{16}/,
+      /aws_access_key_id["']?\s*[:=]\s*["']?(AKIA[^"'$\s]+)/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.toml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'AWS Secret Key',
+    description: 'AWS 秘密密钥',
+    patterns: [
+      /aws_secret_access_key["']?\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.toml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'JWT Token',
+    description: 'JSON Web Token',
+    patterns: [
+      /eyJ[a-zA-Z0-9_-]*\.eyJ[a-zA-Z0-9_-]*\.[a-zA-Z0-9_-]*/,
+      /JWT["']?\s*[:=]\s*["']?(eyJ[^"'$\s]+)/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'Bearer Token',
+    description: 'Bearer 认证令牌',
+    patterns: [
+      /Bearer\s+[a-zA-Z0-9_\-\.]+/i,
+      /Authorization["']?\s*[:=]\s*["']?Bearer\s+([a-zA-Z0-9_\-\.]+)/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'Database URL',
+    description: '数据库连接字符串',
+    patterns: [
+      /(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis):\/\/[^\s"']+/i,
+      /(?:DATABASE_URL|DB_CONNECTION|MONGO_URI|POSTGRES_URL|MYSQL_URL|REDIS_URL)["']?\s*[:=]\s*["']?([^\s"']+)/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.toml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'Slack Token',
+    description: 'Slack 访问令牌',
+    patterns: [
+      /xox[baprs]-[0-9a-zA-Z-]+/,
+      /SLACK_TOKEN["']?\s*[:=]\s*["']?(xox[^"'$\s]+)/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'Stripe API Key',
+    description: 'Stripe 支付密钥',
+    patterns: [
+      /sk_live_[a-zA-Z0-9]{24,}/,
+      /pk_live_[a-zA-Z0-9]{24,}/,
+      /STRIPE_SECRET_KEY["']?\s*[:=]\s*["']?(sk_live[^"'$\s]+)/i,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'Private Key',
+    description: '私钥文件',
+    patterns: [
+      /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/,
+    ],
+    allowedExtensions: ['.pem', '.key', '.pub', '.txt'],
+    excludePatterns: ['.git'],
+  },
+];
+
+/**
+ * 模糊化密钥
+ */
+function maskSecret(secret: string, type: string): string {
+  if (secret.length <= 8) {
+    return '*'.repeat(secret.length);
+  }
+
+  if (type === 'Private Key') {
+    return '-----BEGIN PRIVATE KEY-----\n  [密钥内容已隐藏]\n-----END PRIVATE KEY-----';
+  }
+
+  // 保留前4位和后4位，中间模糊
+  const prefix = secret.substring(0, 4);
+  const suffix = secret.substring(secret.length - 4);
+  const masked = '*'.repeat(Math.min(secret.length - 8, 20));
+
+  return `${prefix}${masked}${suffix}`;
+}
+
+/**
+ * 扫描缓存目录中的密钥
+ */
+export async function scanCacheSecrets(): Promise<SecretFinding[]> {
+  const claudeDir = path.join(os.homedir(), '.claude');
+  const findings: SecretFinding[] = [];
+
+  // 需要扫描的目录/文件
+  const scanTargets = [
+    // 全局设置
+    { path: path.join(claudeDir, 'settings.json'), isDir: false },
+    { path: path.join(claudeDir, 'settings.json.bak'), isDir: false },
+    // 项目会话
+    { path: path.join(claudeDir, 'projects'), isDir: true },
+    // 历史记录
+    { path: path.join(claudeDir, 'history.jsonl'), isDir: false },
+    // 会话环境
+    { path: path.join(claudeDir, 'session-env'), isDir: true },
+  ];
+
+  for (const target of scanTargets) {
+    if (target.isDir) {
+      await scanDirectoryForSecrets(target.path, findings);
+    } else {
+      if (await fs.pathExists(target.path)) {
+        await scanFileForSecrets(target.path, findings);
+      }
+    }
+  }
+
+  // 去除重复项（基于路径和类型）
+  const uniqueFindings = new Map<string, SecretFinding>();
+  for (const finding of findings) {
+    const key = `${finding.path}:${finding.type}`;
+    if (!uniqueFindings.has(key)) {
+      uniqueFindings.set(key, finding);
+    }
+  }
+
+  return Array.from(uniqueFindings.values());
+}
+
+/**
+ * 扫描目录中的密钥
+ */
+async function scanDirectoryForSecrets(dirPath: string, findings: SecretFinding[]): Promise<void> {
+  if (!await fs.pathExists(dirPath)) {
+    return;
+  }
+
+  async function walkDir(dir: string, depth: number = 0): Promise<void> {
+    if (depth > 5) return; // 限制递归深度
+
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+
+      // 跳过特定目录
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === '.git') {
+          continue;
+        }
+        await walkDir(fullPath, depth + 1);
+      } else if (entry.isFile()) {
+        // 检查文件扩展名
+        const ext = path.extname(entry.name).toLowerCase();
+
+        // 跳过二进制文件和日志
+        if (['.log', '.bin', '.dat', '.sqlite', '.db'].includes(ext)) {
+          continue;
+        }
+
+        // 跳过过大的文件（> 10MB）
+        const stat = await fs.stat(fullPath);
+        if (stat.size > 10 * 1024 * 1024) {
+          continue;
+        }
+
+        await scanFileForSecrets(fullPath, findings);
+      }
+    }
+  }
+
+  await walkDir(dirPath);
+}
+
+/**
+ * 扫描单个文件中的密钥
+ */
+async function scanFileForSecrets(filePath: string, findings: SecretFinding[]): Promise<void> {
+  // 检查是否应该扫描此文件
+  const fileName = path.basename(filePath);
+  const ext = path.extname(filePath).toLowerCase();
+
+  // 检查每个模式
+  for (const patternDef of SECRET_PATTERNS) {
+    // 检查扩展名
+    if (patternDef.allowedExtensions.length > 0 &&
+        !patternDef.allowedExtensions.includes(ext) &&
+        !patternDef.allowedExtensions.includes('*')) {
+      continue;
+    }
+
+    // 检查排除模式
+    const shouldExclude = patternDef.excludePatterns.some(exc =>
+      filePath.includes(`/node_modules/`) ||
+      filePath.includes(`/${exc}/`) ||
+      fileName === exc
+    );
+    if (shouldExclude) {
+      continue;
+    }
+
+    try {
+      const content = await fs.readFile(filePath, 'utf-8');
+
+      // 对于 JSON 文件，尝试解析并只扫描值
+      if (ext === '.json' || ext === '.jsonc') {
+        await scanJsonContent(filePath, content, patternDef, findings);
+      } else {
+        await scanTextContent(filePath, content, patternDef, findings);
+      }
+    } catch {
+      // 跳过无法读取的文件（二进制文件等）
+    }
+  }
+}
+
+/**
+ * 扫描 JSON 内容
+ */
+async function scanJsonContent(
+  filePath: string,
+  content: string,
+  patternDef: SecretPattern,
+  findings: SecretFinding[]
+): Promise<void> {
+  try {
+    // 简化处理：将 JSON 转换为行以便逐行扫描
+    const lines = content.split('\n');
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+
+      for (const pattern of patternDef.patterns) {
+        const matches = line.matchAll(new RegExp(pattern, 'gi'));
+
+        for (const match of matches) {
+          // 提取密钥（从匹配组或完整匹配）
+          let secret = match[1] || match[0];
+
+          // 验证是否真的是密钥（排除误报）
+          if (secret.length < 10) continue;
+          if (secret.includes('$') || secret.includes('${')) continue;
+
+          // 提取上下文（周围 100 个字符）
+          const start = Math.max(0, match.index! - 50);
+          const end = Math.min(line.length, match.index! + secret.length + 50);
+          const context = line.substring(start, end);
+
+          findings.push({
+            type: patternDef.name,
+            description: patternDef.description,
+            path: filePath,
+            line: i + 1,
+            context: context.replace(/\s+/g, ' ').trim(),
+            masked: maskSecret(secret, patternDef.name),
+          });
+        }
+      }
+    }
+  } catch {
+    // JSON 解析失败，尝试作为纯文本处理
+    await scanTextContent(filePath, content, patternDef, findings);
+  }
+}
+
+/**
+ * 扫描纯文本内容
+ */
+async function scanTextContent(
+  filePath: string,
+  content: string,
+  patternDef: SecretPattern,
+  findings: SecretFinding[]
+): Promise<void> {
+  const lines = content.split('\n');
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    for (const pattern of patternDef.patterns) {
+      const matches = line.matchAll(new RegExp(pattern, 'gi'));
+
+      for (const match of matches) {
+        let secret = match[1] || match[0];
+
+        // 验证
+        if (secret.length < 10) continue;
+        if (secret.includes('$') || secret.includes('${')) continue;
+
+        const start = Math.max(0, match.index! - 50);
+        const end = Math.min(line.length, match.index! + secret.length + 50);
+        const context = line.substring(start, end);
+
+        findings.push({
+          type: patternDef.name,
+          description: patternDef.description,
+          path: filePath,
+          line: i + 1,
+          context: context.replace(/\s+/g, ' ').trim(),
+          masked: maskSecret(secret, patternDef.name),
+        });
+      }
+    }
+  }
+}

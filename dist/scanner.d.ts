@@ -214,4 +214,52 @@ export interface GlobalStats {
  * 计算全局统计信息
  */
 export declare function calculateGlobalStats(config: ClaudeConfig): Promise<GlobalStats>;
+/**
+ * 缓存信息类型
+ */
+export interface CacheInfo {
+    name: string;
+    description: string;
+    path: string;
+    fileCount: number;
+    totalSize: number;
+    lastModified?: Date;
+}
+/**
+ * API Prompt 缓存统计
+ */
+export interface PromptCacheStats {
+    cacheReadInputTokens: number;
+    cacheCreationInputTokens: number;
+    modelUsage: Record<string, {
+        inputTokens: number;
+        outputTokens: number;
+        cacheReadInputTokens: number;
+        cacheCreationInputTokens: number;
+        costUSD: number;
+    }>;
+}
+/**
+ * 获取各类缓存信息
+ */
+export declare function getCacheInfo(): Promise<CacheInfo[]>;
+/**
+ * 获取 API Prompt 缓存统计
+ */
+export declare function getPromptCacheStats(): Promise<PromptCacheStats | null>;
+/**
+ * 扫描到的密钥信息
+ */
+export interface SecretFinding {
+    type: string;
+    description: string;
+    path: string;
+    line?: number;
+    context: string;
+    masked: string;
+}
+/**
+ * 扫描缓存目录中的密钥
+ */
+export declare function scanCacheSecrets(): Promise<SecretFinding[]>;
 //# sourceMappingURL=scanner.d.ts.map

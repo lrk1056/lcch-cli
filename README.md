@@ -142,6 +142,87 @@ lcch config stats
 - 👤 **用户**: 用户 ID、安装方式
 - 🥚 **AI 伴侣**: 名字、性格、孵化时间（如果有）
 
+### 缓存管理
+
+```bash
+# 查看所有缓存信息
+lcch cache
+
+# 以 JSON 格式输出
+lcch cache --json
+```
+
+`lcch cache` 显示 Claude Code 的本地缓存信息，包括：
+
+| 缓存类型 | 路径 | 说明 |
+|---------|------|------|
+| stats-cache | `~/.claude/stats-cache.json` | 使用统计缓存（每日活动、Token 消耗、会话统计等） |
+| file-history | `~/.claude/file-history/` | 文件修改历史版本缓存 |
+| paste-cache | `~/.claude/paste-cache/` | 粘贴内容临时缓存 |
+| shell-snapshots | `~/.claude/shell-snapshots/` | Shell 环境快照缓存 |
+| cache | `~/.claude/cache/` | 通用缓存目录（更新日志等） |
+| session-env | `~/.claude/session-env/` | 会话环境变量缓存 |
+
+同时显示 API Prompt 缓存统计（缓存读取/创建 Tokens、缓存命中率）。
+
+### 安全扫描
+
+```bash
+# 扫描缓存中的敏感信息
+lcch scan-secrets
+
+# 以 JSON 格式输出
+lcch scan-secrets --json
+
+# 显示完整密钥（不安全，仅供调试）
+lcch scan-secrets --show
+```
+
+`lcch scan-secrets` 扫描 Claude Code 缓存目录中的敏感信息。
+
+**检测的密钥类型：**
+
+| 类型 | 说明 | 检测模式 |
+|------|------|----------|
+| Anthropic API Key | Anthropic/Claude API 密钥 | `sk-*` |
+| OpenAI API Key | OpenAI API 密钥 | `sk-*` |
+| GitHub Token | GitHub 访问令牌 | `ghp_*`, `gho_*`, `github_pat_*` |
+| AWS Access Key | AWS 访问密钥 | `AKIA*` |
+| AWS Secret Key | AWS 秘密密钥 | 40位Base64字符串 |
+| JWT Token | JSON Web Token | `eyJ*.**` |
+| Bearer Token | Bearer 认证令牌 | `Bearer <token>` |
+| Database URL | 数据库连接字符串 | `mongodb://`, `postgres://`, `mysql://`, `redis://` |
+| Slack Token | Slack 访问令牌 | `xoxb-*` |
+| Stripe API Key | Stripe 支付密钥 | `sk_live_*`, `pk_live_*` |
+| Private Key | 私钥文件 | `-----BEGIN PRIVATE KEY-----` |
+
+**扫描位置：**
+- `~/.claude/settings.json` - 全局设置
+- `~/.claude/settings.json.bak` - 备份文件
+- `~/.claude/projects/` - 项目会话数据
+- `~/.claude/history.jsonl` - 历史会话记录
+- `~/.claude/session-env/` - 会话环境变量
+
+**输出示例：**
+
+```
+🔍 正在扫描缓存中的敏感信息...
+
+⚠️ 发现 1 处敏感信息:
+
+  🔑 Anthropic API Key (1 处)
+     ~/.claude/settings.json:3
+       匹配内容: sk-s********************cf91
+
+─────────────────────────────────────
+  安全建议
+─────────────────────────────────────
+  1. 定期清理会话历史和 resume 数据
+  2. 使用环境变量而非硬编码密钥
+  3. 定期轮换 API 密钥
+─────────────────────────────────────
+```
+
 ## 示例
 
 ```bash
@@ -196,6 +277,14 @@ lcch hooks list
 
 # 查看配置统计
 lcch config stats
+
+# 查看缓存信息
+lcch cache
+lcch cache --json
+
+# 扫描缓存中的敏感信息
+lcch scan-secrets
+lcch scan-secrets --json
 ```
 
 ## 注意事项
