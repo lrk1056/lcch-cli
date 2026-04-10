@@ -111,7 +111,23 @@ lcch backup_config delete claude_config_backup.1234567890
 ```bash
 # 列出所有 MCP 服务器（按全局/项目级分类显示）
 lcch mcp list
+
+# 查看 MCP 服务器详细配置（交互式选择）
+lcch mcp info
+
+# 查看 MCP 服务器详细配置并显示敏感信息
+lcch mcp info --show
 ```
+
+`lcch mcp info` 显示选中服务器的详细配置：
+- 服务器名称、作用范围（全局/项目级）
+- 项目路径（如果是项目级）
+- 类型、命令、参数列表
+- 环境变量（敏感信息如 key/token/password/_pass 会自动模糊化）
+- URL、超时设置、自动批准状态、启用/禁用状态
+- 其他配置项
+
+**注意**：敏感信息（包含 `key`、`token`、`secret`、`password`、`auth` 或以 `_pass` 结尾的键）默认只显示前4个字符。使用 `--show` 选项显示完整值。
 
 ### Hooks 管理
 
@@ -272,6 +288,12 @@ lcch backup_config delete claude_config_backup.1234567890
 # 列出所有 MCP 服务器
 lcch mcp list
 
+# 查看 MCP 服务器详情（交互式选择）
+lcch mcp info
+
+# 查看 MCP 服务器详情（显示敏感信息）
+lcch mcp info --show
+
 # 列出所有 hooks
 lcch hooks list
 
@@ -301,6 +323,7 @@ lcch scan-secrets --json
 - 备份文件名格式：`claude_config_backup.<timestamp>`
 - `lcch project <path>` 支持相对路径和 `~` 符号（如 `lcch project ~/workspace/project`）
 - `lcch mcp list` 按全局/项目级分类显示 MCP 服务器
-- `lcch hooks list` 按全局/项目级分类显示 hooks
+- `lcch mcp info` 交互式查看 MCP 服务器详细配置
+- `lcch hooks list` 按全局/项目级分类显示 hooks，命令内容完整显示不截断
 - `lcch projects export` 支持导出会话为 JSON/Markdown/HTML/Text 格式，支持交互式选择：项目、会话（按时间排序）、角色（用户/助手）、内容类型（文本/工具调用/工具结果/思考过程），默认导出全部数据，内容完整保留不截断
 - 导出默认保存到 `~/Desktop/lcch-exports`，可使用 `--output-dir` 指定目录

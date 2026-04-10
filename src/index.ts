@@ -470,6 +470,7 @@ ${chalk.bold('常用命令:')}
 
   ${chalk.bold('MCP 和 Hooks:')}
     ${chalk.cyan('lcch mcp list')}                  列出 MCP 服务器
+    ${chalk.cyan('lcch mcp info')}                  查看 MCP 服务器详细配置（交互式）
     ${chalk.cyan('lcch hooks list')}                列出 hooks
 
 ${chalk.bold('查看子命令帮助:')}
@@ -1233,8 +1234,7 @@ hooksCmd
             }
 
             if (hook.command) {
-              const cmd = hook.command.length > 60 ? hook.command.substring(0, 60) + '...' : hook.command;
-              console.log(`         ${chalk.gray('命令:')} ${cmd}`);
+              console.log(`         ${chalk.gray('命令:')} ${hook.command}`);
             }
           }
           console.log();
@@ -1272,8 +1272,7 @@ hooksCmd
               }
 
               if (hook.command) {
-                const cmd = hook.command.length > 60 ? hook.command.substring(0, 60) + '...' : hook.command;
-                console.log(`           ${chalk.gray('命令:')} ${cmd}`);
+                console.log(`           ${chalk.gray('命令:')} ${hook.command}`);
               }
             }
             console.log();
@@ -1466,9 +1465,12 @@ const mcpCmd = program
   .addHelpText('after', `
 ${chalk.bold('子命令:')}
   ${chalk.cyan('list')}    列出所有 MCP 服务器
+  ${chalk.cyan('info')}    查看 MCP 服务器详细配置（交互式选择）
 
 ${chalk.bold('示例:')}
-  ${chalk.cyan('lcch mcp list')}    列出所有 MCP 服务器（按全局/项目级分类）
+  ${chalk.cyan('lcch mcp list')}           列出所有 MCP 服务器（按全局/项目级分类）
+  ${chalk.cyan('lcch mcp info')}           交互式选择并查看 MCP 服务器详情
+  ${chalk.cyan('lcch mcp info --show')}    交互式选择并显示敏感信息（环境变量等）
 `);
 
 // lcch mcp list - 列出所有 MCP 服务器
@@ -1490,7 +1492,7 @@ mcpCmd
 
       // 显示全局 MCP 服务器
       if (global.length > 0) {
-        console.log(chalk.blue.bold('全局 MCP 服务器:'));
+        console.log(chalk.magenta.bold('全局 MCP 服务器:'));
         for (const server of global) {
           console.log(`  ${chalk.cyan('•')} ${chalk.bold(server.name)}`);
           if (server.config.type) {
@@ -1523,8 +1525,145 @@ mcpCmd
 
       // 汇总
       console.log(chalk.bold('汇总:'));
-      console.log(`  ${chalk.blue('全局:')} ${global.length} 个`);
+      console.log(`  ${chalk.magenta('全局:')} ${global.length} 个`);
       console.log(`  ${chalk.green('项目级:')} ${project.size} 个项目，${mcpServers.length - global.length} 个服务器`);
+      console.log();
+
+    } catch (error) {
+      console.error(chalk.red(`错误: ${(error as Error).message}`));
+      process.exit(1);
+    }
+  });
+
+// lcch mcp info - 查看 MCP 服务器详细信息
+mcpCmd
+  .command('info')
+  .description('查看 MCP 服务器详细配置（交互式选择）')
+  .option('--show', '显示敏感信息（环境变量中的密钥等）', false)
+  .action(async (options) => {
+    try {
+      const config = await readConfig();
+      const mcpServers = getAllMcpServers(config);
+
+      if (mcpServers.length === 0) {
+        console.log(chalk.yellow('\n没有找到 MCP 服务器'));
+        return;
+      }
+
+      // 交互式选择
+      const choices = mcpServers.map(s => {
+        const scopeLabel = s.scope === 'global' ? chalk.magenta('[全局]') : chalk.green(`[项目: ${s.projectPath}]`);
+        return {
+          name: `${s.name} ${scopeLabel}`,
+          value: s,
+        };
+      });
+
+      const { server } = await inquirer.prompt([{
+        type: 'list',
+        name: 'server',
+        message: '选择要查看的 MCP 服务器:',
+        choices,
+        pageSize: 20,
+      }]);
+
+      const selectedServer = server;
+
+      if (!selectedServer) {
+        console.log(chalk.yellow('未选择任何服务器'));
+        return;
+      }
+
+      // 显示详细信息
+      console.log(chalk.bold(`\n🔌 MCP 服务器详情\n`));
+      console.log(`${chalk.bold('名称:')} ${chalk.cyan(selectedServer.name)}`);
+      console.log(`${chalk.bold('作用范围:')} ${selectedServer.scope === 'global' ? chalk.magenta('全局') : chalk.green('项目级')}`);
+
+      if (selectedServer.projectPath) {
+        console.log(`${chalk.bold('项目路径:')} ${selectedServer.projectPath}`);
+      }
+      console.log();
+
+      // 显示配置详情
+      console.log(chalk.bold('配置详情:'));
+      console.log(chalk.gray('─'.repeat(50)));
+
+      const serverConfig = selectedServer.config;
+
+      // 类型
+      if (serverConfig.type) {
+        console.log(`${chalk.bold('类型:')} ${chalk.yellow(serverConfig.type)}`);
+      }
+
+      // 命令
+      if (serverConfig.command) {
+        console.log(`${chalk.bold('命令:')} ${chalk.cyan(serverConfig.command)}`);
+      }
+
+      // 参数
+      if (serverConfig.args && Array.isArray(serverConfig.args) && serverConfig.args.length > 0) {
+        console.log(`${chalk.bold('参数:')}`);
+        serverConfig.args.forEach((arg: string, index: number) => {
+          console.log(`  [${index}] ${chalk.cyan(arg)}`);
+        });
+      }
+
+      // 环境变量
+      if (serverConfig.env && typeof serverConfig.env === 'object' && Object.keys(serverConfig.env).length > 0) {
+        console.log(`${chalk.bold('环境变量:')}`);
+        for (const [key, value] of Object.entries(serverConfig.env)) {
+          // 检测敏感信息：包含 key、token、secret、password、auth 或以 _pass 结尾的键
+          const isSecret = /key|token|secret|password|auth|_pass$/i.test(key);
+          let displayValue: string;
+          if (isSecret && value && !options.show) {
+            // 模糊化显示：保留前4个字符，其余用 * 替代
+            const strValue = String(value);
+            displayValue = strValue.length > 4 ? `${strValue.substring(0, 4)}****` : '****';
+          } else {
+            displayValue = String(value);
+          }
+          console.log(`  ${chalk.gray(key)}=${chalk.cyan(displayValue)}`);
+        }
+      }
+
+      // URL（对于 HTTP SSE 类型）
+      if (serverConfig.url) {
+        console.log(`${chalk.bold('URL:')} ${chalk.cyan(serverConfig.url)}`);
+      }
+
+      // 超时设置
+      if (serverConfig.timeout !== undefined) {
+        console.log(`${chalk.bold('超时:')} ${serverConfig.timeout}ms`);
+      }
+
+      // 自动批准
+      if (serverConfig.autoApprove !== undefined) {
+        console.log(`${chalk.bold('自动批准:')} ${serverConfig.autoApprove ? chalk.green('是') : chalk.red('否')}`);
+      }
+
+      // 禁用状态
+      if (serverConfig.disabled !== undefined) {
+        console.log(`${chalk.bold('状态:')} ${serverConfig.disabled ? chalk.red('已禁用') : chalk.green('已启用')}`);
+      }
+
+      // 其他配置项
+      const knownKeys = ['type', 'command', 'args', 'env', 'url', 'timeout', 'autoApprove', 'disabled'];
+      const otherKeys = Object.keys(serverConfig).filter(k => !knownKeys.includes(k));
+
+      if (otherKeys.length > 0) {
+        console.log();
+        console.log(`${chalk.bold('其他配置:')}`);
+        for (const key of otherKeys) {
+          const value = serverConfig[key];
+          if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+            console.log(`  ${chalk.gray(key)}: ${chalk.cyan(String(value))}`);
+          } else if (value !== null && value !== undefined) {
+            console.log(`  ${chalk.gray(key)}: ${chalk.cyan(JSON.stringify(value))}`);
+          }
+        }
+      }
+
+      console.log(chalk.gray('─'.repeat(50)));
       console.log();
 
     } catch (error) {

@@ -394,6 +394,7 @@ ${chalk_1.default.bold('常用命令:')}
 
   ${chalk_1.default.bold('MCP 和 Hooks:')}
     ${chalk_1.default.cyan('lcch mcp list')}                  列出 MCP 服务器
+    ${chalk_1.default.cyan('lcch mcp info')}                  查看 MCP 服务器详细配置（交互式）
     ${chalk_1.default.cyan('lcch hooks list')}                列出 hooks
 
 ${chalk_1.default.bold('查看子命令帮助:')}
@@ -1055,8 +1056,7 @@ hooksCmd
                         console.log(`         ${chalk_1.default.gray('匹配器:')} ${hook.matcher}`);
                     }
                     if (hook.command) {
-                        const cmd = hook.command.length > 60 ? hook.command.substring(0, 60) + '...' : hook.command;
-                        console.log(`         ${chalk_1.default.gray('命令:')} ${cmd}`);
+                        console.log(`         ${chalk_1.default.gray('命令:')} ${hook.command}`);
                     }
                 }
                 console.log();
@@ -1086,8 +1086,7 @@ hooksCmd
                             console.log(`           ${chalk_1.default.gray('匹配器:')} ${hook.matcher}`);
                         }
                         if (hook.command) {
-                            const cmd = hook.command.length > 60 ? hook.command.substring(0, 60) + '...' : hook.command;
-                            console.log(`           ${chalk_1.default.gray('命令:')} ${cmd}`);
+                            console.log(`           ${chalk_1.default.gray('命令:')} ${hook.command}`);
                         }
                     }
                     console.log();
@@ -1263,9 +1262,12 @@ const mcpCmd = commander_1.program
     .addHelpText('after', `
 ${chalk_1.default.bold('子命令:')}
   ${chalk_1.default.cyan('list')}    列出所有 MCP 服务器
+  ${chalk_1.default.cyan('info')}    查看 MCP 服务器详细配置（交互式选择）
 
 ${chalk_1.default.bold('示例:')}
-  ${chalk_1.default.cyan('lcch mcp list')}    列出所有 MCP 服务器（按全局/项目级分类）
+  ${chalk_1.default.cyan('lcch mcp list')}           列出所有 MCP 服务器（按全局/项目级分类）
+  ${chalk_1.default.cyan('lcch mcp info')}           交互式选择并查看 MCP 服务器详情
+  ${chalk_1.default.cyan('lcch mcp info --show')}    交互式选择并显示敏感信息（环境变量等）
 `);
 // lcch mcp list - 列出所有 MCP 服务器
 mcpCmd
@@ -1283,7 +1285,7 @@ mcpCmd
         console.log(chalk_1.default.bold(`\n共 ${mcpServers.length} 个 MCP 服务器:\n`));
         // 显示全局 MCP 服务器
         if (global.length > 0) {
-            console.log(chalk_1.default.blue.bold('全局 MCP 服务器:'));
+            console.log(chalk_1.default.magenta.bold('全局 MCP 服务器:'));
             for (const server of global) {
                 console.log(`  ${chalk_1.default.cyan('•')} ${chalk_1.default.bold(server.name)}`);
                 if (server.config.type) {
@@ -1314,8 +1316,126 @@ mcpCmd
         }
         // 汇总
         console.log(chalk_1.default.bold('汇总:'));
-        console.log(`  ${chalk_1.default.blue('全局:')} ${global.length} 个`);
+        console.log(`  ${chalk_1.default.magenta('全局:')} ${global.length} 个`);
         console.log(`  ${chalk_1.default.green('项目级:')} ${project.size} 个项目，${mcpServers.length - global.length} 个服务器`);
+        console.log();
+    }
+    catch (error) {
+        console.error(chalk_1.default.red(`错误: ${error.message}`));
+        process.exit(1);
+    }
+});
+// lcch mcp info - 查看 MCP 服务器详细信息
+mcpCmd
+    .command('info')
+    .description('查看 MCP 服务器详细配置（交互式选择）')
+    .option('--show', '显示敏感信息（环境变量中的密钥等）', false)
+    .action(async (options) => {
+    try {
+        const config = await (0, scanner_1.readConfig)();
+        const mcpServers = (0, scanner_1.getAllMcpServers)(config);
+        if (mcpServers.length === 0) {
+            console.log(chalk_1.default.yellow('\n没有找到 MCP 服务器'));
+            return;
+        }
+        // 交互式选择
+        const choices = mcpServers.map(s => {
+            const scopeLabel = s.scope === 'global' ? chalk_1.default.magenta('[全局]') : chalk_1.default.green(`[项目: ${s.projectPath}]`);
+            return {
+                name: `${s.name} ${scopeLabel}`,
+                value: s,
+            };
+        });
+        const { server } = await inquirer_1.default.prompt([{
+                type: 'list',
+                name: 'server',
+                message: '选择要查看的 MCP 服务器:',
+                choices,
+                pageSize: 20,
+            }]);
+        const selectedServer = server;
+        if (!selectedServer) {
+            console.log(chalk_1.default.yellow('未选择任何服务器'));
+            return;
+        }
+        // 显示详细信息
+        console.log(chalk_1.default.bold(`\n🔌 MCP 服务器详情\n`));
+        console.log(`${chalk_1.default.bold('名称:')} ${chalk_1.default.cyan(selectedServer.name)}`);
+        console.log(`${chalk_1.default.bold('作用范围:')} ${selectedServer.scope === 'global' ? chalk_1.default.magenta('全局') : chalk_1.default.green('项目级')}`);
+        if (selectedServer.projectPath) {
+            console.log(`${chalk_1.default.bold('项目路径:')} ${selectedServer.projectPath}`);
+        }
+        console.log();
+        // 显示配置详情
+        console.log(chalk_1.default.bold('配置详情:'));
+        console.log(chalk_1.default.gray('─'.repeat(50)));
+        const serverConfig = selectedServer.config;
+        // 类型
+        if (serverConfig.type) {
+            console.log(`${chalk_1.default.bold('类型:')} ${chalk_1.default.yellow(serverConfig.type)}`);
+        }
+        // 命令
+        if (serverConfig.command) {
+            console.log(`${chalk_1.default.bold('命令:')} ${chalk_1.default.cyan(serverConfig.command)}`);
+        }
+        // 参数
+        if (serverConfig.args && Array.isArray(serverConfig.args) && serverConfig.args.length > 0) {
+            console.log(`${chalk_1.default.bold('参数:')}`);
+            serverConfig.args.forEach((arg, index) => {
+                console.log(`  [${index}] ${chalk_1.default.cyan(arg)}`);
+            });
+        }
+        // 环境变量
+        if (serverConfig.env && typeof serverConfig.env === 'object' && Object.keys(serverConfig.env).length > 0) {
+            console.log(`${chalk_1.default.bold('环境变量:')}`);
+            for (const [key, value] of Object.entries(serverConfig.env)) {
+                // 检测敏感信息：包含 key、token、secret、password、auth 或以 _pass 结尾的键
+                const isSecret = /key|token|secret|password|auth|_pass$/i.test(key);
+                let displayValue;
+                if (isSecret && value && !options.show) {
+                    // 模糊化显示：保留前4个字符，其余用 * 替代
+                    const strValue = String(value);
+                    displayValue = strValue.length > 4 ? `${strValue.substring(0, 4)}****` : '****';
+                }
+                else {
+                    displayValue = String(value);
+                }
+                console.log(`  ${chalk_1.default.gray(key)}=${chalk_1.default.cyan(displayValue)}`);
+            }
+        }
+        // URL（对于 HTTP SSE 类型）
+        if (serverConfig.url) {
+            console.log(`${chalk_1.default.bold('URL:')} ${chalk_1.default.cyan(serverConfig.url)}`);
+        }
+        // 超时设置
+        if (serverConfig.timeout !== undefined) {
+            console.log(`${chalk_1.default.bold('超时:')} ${serverConfig.timeout}ms`);
+        }
+        // 自动批准
+        if (serverConfig.autoApprove !== undefined) {
+            console.log(`${chalk_1.default.bold('自动批准:')} ${serverConfig.autoApprove ? chalk_1.default.green('是') : chalk_1.default.red('否')}`);
+        }
+        // 禁用状态
+        if (serverConfig.disabled !== undefined) {
+            console.log(`${chalk_1.default.bold('状态:')} ${serverConfig.disabled ? chalk_1.default.red('已禁用') : chalk_1.default.green('已启用')}`);
+        }
+        // 其他配置项
+        const knownKeys = ['type', 'command', 'args', 'env', 'url', 'timeout', 'autoApprove', 'disabled'];
+        const otherKeys = Object.keys(serverConfig).filter(k => !knownKeys.includes(k));
+        if (otherKeys.length > 0) {
+            console.log();
+            console.log(`${chalk_1.default.bold('其他配置:')}`);
+            for (const key of otherKeys) {
+                const value = serverConfig[key];
+                if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+                    console.log(`  ${chalk_1.default.gray(key)}: ${chalk_1.default.cyan(String(value))}`);
+                }
+                else if (value !== null && value !== undefined) {
+                    console.log(`  ${chalk_1.default.gray(key)}: ${chalk_1.default.cyan(JSON.stringify(value))}`);
+                }
+            }
+        }
+        console.log(chalk_1.default.gray('─'.repeat(50)));
         console.log();
     }
     catch (error) {
