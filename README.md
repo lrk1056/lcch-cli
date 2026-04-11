@@ -193,25 +193,27 @@ lcch scan-secrets --json
 # 显示完整密钥（不安全，仅供调试）
 lcch scan-secrets --show
 
-# 扫描项目中的敏感信息并掩码替换
-lcch mask-secrets
+# 扫描项目中的敏感信息并交互式掩码替换
+lcch scan-secrets --mask
 
 # 恢复项目备份
-lcch mask-secrets --restore ~/.lcch/project-backups/<备份文件>
+lcch scan-secrets --mask --restore ~/.lcch/project-backups/<备份文件>
 ```
 
-`lcch mask-secrets` 功能说明：
+`lcch scan-secrets --mask` 功能说明：
 - 交互式选择要扫描的项目
+- 扫描完成后显示发现的敏感信息列表（带序号 [0], [1]...）
+- 多选交互：空格选择，a 全选，回车确认（默认全选）
 - 自动创建备份（存储在 `~/.lcch/project-backups/`）
 - 显示发现的敏感信息及建议替换值
-- 确认后执行掩码替换（保留前4位，其余用 **** 替代）
-- 支持通过 `--restore` 恢复备份
+- 二次确认后执行掩码替换（保留前4位，其余用 **** 替代）
+- 支持通过 `--mask --restore` 恢复备份
 
 `lcch scan-secrets --show` 输出说明：
 - 只显示匹配的敏感信息本身，不包含上下文干扰
 - 密钥显示完整内容，方便查看和复制
 
-`lcch mask-secrets` 功能说明：
+`lcch scan-secrets --mask` 功能说明：
 
 | 特性 | 说明 |
 |------|------|

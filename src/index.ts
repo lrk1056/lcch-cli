@@ -466,7 +466,8 @@ ${chalk.bold('常用命令:')}
     ${chalk.cyan('lcch cache')}                     查看缓存信息
     ${chalk.cyan('lcch cache --json')}             以 JSON 格式输出
     ${chalk.cyan('lcch scan-secrets')}             扫描缓存中的密钥
-    ${chalk.cyan('lcch mask-secrets')}             扫描并掩码项目中的敏感信息
+    ${chalk.cyan('lcch scan-secrets --show')}      显示完整密钥
+    ${chalk.cyan('lcch scan-secrets --mask')}      扫描并掩码项目中的敏感信息
 
   ${chalk.bold('配置信息:')}
     ${chalk.cyan('lcch config path')}               显示配置文件路径
@@ -1788,12 +1789,14 @@ cacheCmd
 // ============================================================
 const scanSecretsCmd = program
   .command('scan-secrets')
-  .description('扫描 Claude Code 缓存中的敏感信息（如 API 密钥）')
+  .description('扫描 Claude Code 缓存或项目中的敏感信息')
   .option('--json', '以 JSON 格式输出', false)
   .option('--show', '显示完整密钥（不安全，仅供调试）', false)
+  .option('--mask', '扫描项目并交互式掩码敏感信息', false)
+  .option('--restore <backup>', '恢复指定的备份（需配合 --mask）', '')
   .addHelpText('after', `
 ${chalk.bold('说明:')}
-  扫描 Claude Code 缓存目录中的敏感信息，包括：
+  扫描 Claude Code 缓存目录或项目中的敏感信息，包括：
   - API 密钥（Anthropic、OpenAI、GitHub 等）
   - 数据库连接字符串
   - JWT 令牌
@@ -1807,14 +1810,206 @@ ${chalk.bold('说明:')}
   - ~/.claude/session-env/
 
 ${chalk.bold('示例:')}
-  ${chalk.cyan('lcch scan-secrets')}       扫描缓存中的密钥
-  ${chalk.cyan('lcch scan-secrets --json')} 以 JSON 格式输出
+  ${chalk.cyan('lcch scan-secrets')}              扫描缓存中的密钥
+  ${chalk.cyan('lcch scan-secrets --json')}      以 JSON 格式输出
+  ${chalk.cyan('lcch scan-secrets --show')}      显示完整密钥
+  ${chalk.cyan('lcch scan-secrets --mask')}      扫描项目并交互式掩码敏感信息
+  ${chalk.cyan('lcch scan-secrets --mask --restore <备份>')} 恢复指定备份
 `);
 
 // lcch cache scan-secrets - 扫描密钥
 scanSecretsCmd
   .action(async (options) => {
     try {
+      // 处理 --mask 模式下的恢复备份
+      if (options.mask && options.restore) {
+        const backupPath = options.restore;
+        if (!await fs.pathExists(backupPath)) {
+          console.error(chalk.red(`错误: 备份不存在: ${backupPath}`));
+          process.exit(1);
+        }
+
+        const { projectPath } = await inquirer.prompt([{
+          type: 'input',
+          name: 'projectPath',
+          message: '输入项目路径（用于恢复备份）:',
+          validate: (input: string) => input ? true : '项目路径不能为空',
+        }]);
+
+        const { confirm } = await inquirer.prompt([{
+          type: 'confirm',
+          name: 'confirm',
+          message: chalk.yellow(`确认从 ${path.basename(backupPath)} 恢复项目？当前项目将被覆盖。`),
+          default: false,
+        }]);
+
+        if (!confirm) {
+          console.log(chalk.yellow('操作已取消'));
+          return;
+        }
+
+        await restoreProjectBackup(backupPath, projectPath);
+        console.log(chalk.green(`✓ 备份已成功恢复到: ${projectPath}`));
+        return;
+      }
+
+      // 处理 --mask 模式
+      if (options.mask) {
+        // 选择项目
+        const config = await readConfig();
+        const result = await scanProjects(config);
+
+        if (result.validProjects.length === 0) {
+          console.log(chalk.yellow('没有发现有效项目'));
+          return;
+        }
+
+        const { selectedProject } = await inquirer.prompt([{
+          type: 'list',
+          name: 'selectedProject',
+          message: '选择要扫描敏感信息的项目:',
+          choices: result.validProjects.map(p => ({
+            name: p,
+            value: p,
+          })),
+          pageSize: 20,
+        }]);
+
+        console.log(chalk.bold(`\n🔍 正在扫描项目: ${selectedProject}\n`));
+
+        // 扫描项目
+        const findings = await scanProjectSecrets(selectedProject);
+
+        if (findings.length === 0) {
+          console.log(chalk.green('✓ 未发现敏感信息'));
+          return;
+        }
+
+        // 按类型和文件分组显示，并准备选择列表
+        console.log(chalk.red.bold(`\n⚠️ 发现 ${findings.length} 处敏感信息:\n`));
+
+        // 为每个发现项生成唯一ID，用于选择
+        type FindingWithId = typeof findings[0] & {
+          id: string;
+          displayPath: string;
+        };
+
+        const findingsWithId: FindingWithId[] = findings.map((f, index) => ({
+          ...f,
+          id: `${index}`,
+          displayPath: f.path.replace(selectedProject, '.'),
+        }));
+
+        const byType = new Map<string, FindingWithId[]>();
+        for (const finding of findingsWithId) {
+          const list = byType.get(finding.type) || [];
+          list.push(finding);
+          byType.set(finding.type, list);
+        }
+
+        // 显示扫描结果（带序号便于选择）
+        let globalIndex = 0;
+        for (const [type, typeFindings] of byType) {
+          console.log(chalk.red.bold(`  🔑 ${type} (${typeFindings.length} 处)`));
+
+          // 按文件分组
+          const byFile = new Map<string, FindingWithId[]>();
+          for (const finding of typeFindings) {
+            const list = byFile.get(finding.displayPath) || [];
+            list.push(finding);
+            byFile.set(finding.displayPath, list);
+          }
+
+          for (const [relativePath, fileFindings] of byFile) {
+            // 路径配色：文件名白色加粗，目录青色
+            const pathParts = relativePath.split('/');
+            const coloredPath = pathParts.map((part, index) => {
+              if (index === pathParts.length - 1) {
+                return chalk.white.bold(part);
+              } else {
+                return chalk.cyan(part);
+              }
+            }).join(chalk.gray('/'));
+
+            console.log(`     ${chalk.gray('📄')} ${coloredPath}`);
+            for (const finding of fileFindings) {
+              globalIndex++;
+              console.log(`       ${chalk.gray('├─')} ${chalk.cyan(`[${finding.id}]`)} 行 ${chalk.cyan(finding.line)}: ${chalk.yellow(finding.masked)}`);
+              console.log(`       ${chalk.gray('└─ 替换:')} ${chalk.green(finding.replacement)}`);
+            }
+            console.log();
+          }
+        }
+
+        // 多选：选择要掩码的敏感信息
+        const { selectedIds } = await inquirer.prompt([{
+          type: 'checkbox',
+          name: 'selectedIds',
+          message: '选择要掩码替换的敏感信息（空格选择，回车确认，a全选）：',
+          choices: findingsWithId.map(f => ({
+            name: `${f.type} - ${f.displayPath}:${f.line} ${f.masked} → ${f.replacement}`,
+            value: f.id,
+            checked: true, // 默认全选
+          })),
+          pageSize: 20,
+        }]);
+
+        if (selectedIds.length === 0) {
+          console.log(chalk.yellow('未选择任何敏感信息，操作已取消'));
+          return;
+        }
+
+        // 过滤选中的敏感信息
+        const selectedFindings = findingsWithId.filter(f => selectedIds.includes(f.id));
+
+        // 二次确认
+        console.log();
+        const { confirm } = await inquirer.prompt([{
+          type: 'confirm',
+          name: 'confirm',
+          message: chalk.red(`确认创建备份并替换选中的 ${selectedFindings.length} 处敏感信息？`),
+          default: false,
+        }]);
+
+        if (!confirm) {
+          console.log(chalk.yellow('操作已取消'));
+          return;
+        }
+
+        // 执行掩码
+        console.log(chalk.bold('\n📝 正在创建备份并替换敏感信息...\n'));
+
+        const maskResult = await maskProjectSecrets(selectedProject, selectedFindings);
+
+        // 显示结果
+        console.log(chalk.green('✓ 备份已创建'));
+        console.log(`  ${chalk.gray('备份路径:')} ${maskResult.backupPath}`);
+        console.log();
+
+        console.log(chalk.green(`✓ 掩码替换完成`));
+        console.log(`  ${chalk.gray('修改文件数:')} ${maskResult.filesModified.length}`);
+        console.log(`  ${chalk.gray('替换次数:')} ${maskResult.totalReplacements}`);
+        console.log();
+
+        if (maskResult.filesModified.length > 0) {
+          console.log(chalk.bold('修改的文件:'));
+          for (const file of maskResult.filesModified) {
+            const relativePath = file.replace(selectedProject, '.');
+            console.log(`  ${chalk.cyan(relativePath)}`);
+          }
+        }
+
+        console.log();
+        console.log(chalk.bold('─────────────────────────────────────'));
+        console.log(chalk.yellow('如需恢复原始文件，请运行:'));
+        console.log(`  lcch scan-secrets --mask --restore ${maskResult.backupPath}`);
+        console.log(chalk.bold('─────────────────────────────────────'));
+        console.log();
+
+        return;
+      }
+
+      // 普通模式：扫描缓存
       console.log(chalk.bold('\n🔍 正在扫描缓存中的敏感信息...\n'));
 
       const findings = await scanCacheSecrets();
@@ -1946,227 +2141,6 @@ scanSecretsCmd
         console.log(chalk.bold('─────────────────────────────────────'));
       }
 
-      console.log();
-
-    } catch (error) {
-      console.error(chalk.red(`错误: ${(error as Error).message}`));
-      process.exit(1);
-    }
-  });
-
-// ============================================================
-// mask-secrets 子命令 - 项目敏感信息掩码
-// ============================================================
-const maskSecretsCmd = program
-  .command('mask-secrets')
-  .description('扫描并掩码项目中的敏感信息（创建备份后替换）')
-  .option('--restore <backup>', '恢复指定的备份', '')
-  .addHelpText('after', `
-${chalk.bold('说明:')}
-  扫描项目目录中的敏感信息，创建备份后用掩码替换。
-  支持交互式选择和确认。
-
-${chalk.bold('扫描的敏感信息类型:')}
-  - API 密钥（Anthropic、OpenAI、GitHub 等）
-  - 数据库连接字符串
-  - JWT/Bearer Token
-  - AWS 访问密钥
-  - 私钥文件
-
-${chalk.bold('备份位置:')}
-  ~/.lcch/project-backups/
-
-${chalk.bold('示例:')}
-  ${chalk.cyan('lcch mask-secrets')}                    交互式选择项目并掩码
-  ${chalk.cyan('lcch mask-secrets --restore <备份>')}   恢复指定备份
-`);
-
-// lcch mask-secrets - 项目敏感信息掩码
-maskSecretsCmd
-  .action(async (options) => {
-    try {
-      // 处理恢复备份
-      if (options.restore) {
-        const backupPath = options.restore;
-        if (!await fs.pathExists(backupPath)) {
-          console.error(chalk.red(`错误: 备份不存在: ${backupPath}`));
-          process.exit(1);
-        }
-
-        const { projectPath } = await inquirer.prompt([{
-          type: 'input',
-          name: 'projectPath',
-          message: '输入项目路径（用于恢复备份）:',
-          validate: (input: string) => input ? true : '项目路径不能为空',
-        }]);
-
-        const { confirm } = await inquirer.prompt([{
-          type: 'confirm',
-          name: 'confirm',
-          message: chalk.yellow(`确认从 ${path.basename(backupPath)} 恢复项目？当前项目将被覆盖。`),
-          default: false,
-        }]);
-
-        if (!confirm) {
-          console.log(chalk.yellow('操作已取消'));
-          return;
-        }
-
-        await restoreProjectBackup(backupPath, projectPath);
-        console.log(chalk.green(`✓ 备份已成功恢复到: ${projectPath}`));
-        return;
-      }
-
-      // 正常流程：选择项目并扫描
-      const config = await readConfig();
-      const result = await scanProjects(config);
-
-      if (result.validProjects.length === 0) {
-        console.log(chalk.yellow('没有发现有效项目'));
-        return;
-      }
-
-      // 选择项目
-      const { selectedProject } = await inquirer.prompt([{
-        type: 'list',
-        name: 'selectedProject',
-        message: '选择要扫描敏感信息的项目:',
-        choices: result.validProjects.map(p => ({
-          name: p,
-          value: p,
-        })),
-        pageSize: 20,
-      }]);
-
-      console.log(chalk.bold(`\n🔍 正在扫描项目: ${selectedProject}\n`));
-
-      // 扫描项目
-      const findings = await scanProjectSecrets(selectedProject);
-
-      if (findings.length === 0) {
-        console.log(chalk.green('✓ 未发现敏感信息'));
-        return;
-      }
-
-      // 按类型和文件分组显示，并准备选择列表
-      console.log(chalk.red.bold(`\n⚠️ 发现 ${findings.length} 处敏感信息:\n`));
-
-      // 为每个发现项生成唯一ID，用于选择
-      type FindingWithId = typeof findings[0] & {
-        id: string;
-        displayPath: string;
-      };
-
-      const findingsWithId: FindingWithId[] = findings.map((f, index) => ({
-        ...f,
-        id: `${index}`,
-        displayPath: f.path.replace(selectedProject, '.'),
-      }));
-
-      const byType = new Map<string, FindingWithId[]>();
-      for (const finding of findingsWithId) {
-        const list = byType.get(finding.type) || [];
-        list.push(finding);
-        byType.set(finding.type, list);
-      }
-
-      // 显示扫描结果（带序号便于选择）
-      let globalIndex = 0;
-      for (const [type, typeFindings] of byType) {
-        console.log(chalk.red.bold(`  🔑 ${type} (${typeFindings.length} 处)`));
-
-        // 按文件分组
-        const byFile = new Map<string, FindingWithId[]>();
-        for (const finding of typeFindings) {
-          const list = byFile.get(finding.displayPath) || [];
-          list.push(finding);
-          byFile.set(finding.displayPath, list);
-        }
-
-        for (const [relativePath, fileFindings] of byFile) {
-          // 路径配色：文件名白色加粗，目录青色
-          const pathParts = relativePath.split('/');
-          const coloredPath = pathParts.map((part, index) => {
-            if (index === pathParts.length - 1) {
-              return chalk.white.bold(part);
-            } else {
-              return chalk.cyan(part);
-            }
-          }).join(chalk.gray('/'));
-
-          console.log(`     ${chalk.gray('📄')} ${coloredPath}`);
-          for (const finding of fileFindings) {
-            globalIndex++;
-            console.log(`       ${chalk.gray('├─')} ${chalk.cyan(`[${finding.id}]`)} 行 ${chalk.cyan(finding.line)}: ${chalk.yellow(finding.masked)}`);
-            console.log(`       ${chalk.gray('└─ 替换:')} ${chalk.green(finding.replacement)}`);
-          }
-          console.log();
-        }
-      }
-
-      // 多选：选择要掩码的敏感信息
-      const { selectedIds } = await inquirer.prompt([{
-        type: 'checkbox',
-        name: 'selectedIds',
-        message: '选择要掩码替换的敏感信息（空格选择，回车确认，a全选）：',
-        choices: findingsWithId.map(f => ({
-          name: `${f.type} - ${f.displayPath}:${f.line} ${f.masked} → ${f.replacement}`,
-          value: f.id,
-          checked: true, // 默认全选
-        })),
-        pageSize: 20,
-      }]);
-
-      if (selectedIds.length === 0) {
-        console.log(chalk.yellow('未选择任何敏感信息，操作已取消'));
-        return;
-      }
-
-      // 过滤选中的敏感信息
-      const selectedFindings = findingsWithId.filter(f => selectedIds.includes(f.id));
-
-      // 二次确认
-      console.log();
-      const { confirm } = await inquirer.prompt([{
-        type: 'confirm',
-        name: 'confirm',
-        message: chalk.red(`确认创建备份并替换选中的 ${selectedFindings.length} 处敏感信息？`),
-        default: false,
-      }]);
-
-      if (!confirm) {
-        console.log(chalk.yellow('操作已取消'));
-        return;
-      }
-
-      // 执行掩码
-      console.log(chalk.bold('\n📝 正在创建备份并替换敏感信息...\n'));
-
-      const maskResult = await maskProjectSecrets(selectedProject, selectedFindings);
-
-      // 显示结果
-      console.log(chalk.green('✓ 备份已创建'));
-      console.log(`  ${chalk.gray('备份路径:')} ${maskResult.backupPath}`);
-      console.log();
-
-      console.log(chalk.green(`✓ 掩码替换完成`));
-      console.log(`  ${chalk.gray('修改文件数:')} ${maskResult.filesModified.length}`);
-      console.log(`  ${chalk.gray('替换次数:')} ${maskResult.totalReplacements}`);
-      console.log();
-
-      if (maskResult.filesModified.length > 0) {
-        console.log(chalk.bold('修改的文件:'));
-        for (const file of maskResult.filesModified) {
-          const relativePath = file.replace(selectedProject, '.');
-          console.log(`  ${chalk.cyan(relativePath)}`);
-        }
-      }
-
-      console.log();
-      console.log(chalk.bold('─────────────────────────────────────'));
-      console.log(chalk.yellow('如需恢复原始文件，请运行:'));
-      console.log(`  lcch mask-secrets --restore ${maskResult.backupPath}`);
-      console.log(chalk.bold('─────────────────────────────────────'));
       console.log();
 
     } catch (error) {
