@@ -1621,7 +1621,7 @@ scanSecretsCmd
                         fileFindings.set(key, {
                             lines: [],
                             masked: finding.masked,
-                            context: finding.context,
+                            originalSecret: finding.originalSecret,
                         });
                     }
                     const entry = fileFindings.get(key);
@@ -1640,7 +1640,7 @@ scanSecretsCmd
                             : '';
                         if (options.show) {
                             // --show 模式：只显示匹配的密钥本身，不包含上下文
-                            console.log(`       ${chalk_1.default.red('完整内容:')} ${chalk_1.default.yellow(entry.context.trim())}${chalk_1.default.gray(lineInfo)}`);
+                            console.log(`       ${chalk_1.default.yellow(entry.originalSecret)}${chalk_1.default.gray(lineInfo)}`);
                         }
                         else {
                             console.log(`       ${chalk_1.default.gray('匹配内容:')} ${chalk_1.default.yellow(entry.masked)}${chalk_1.default.gray(lineInfo)}`);

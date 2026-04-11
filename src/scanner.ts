@@ -1225,6 +1225,7 @@ export interface SecretFinding {
   line?: number;
   context: string;
   masked: string;
+  originalSecret: string; // 原始密钥（不含上下文）
 }
 
 /**
@@ -1556,6 +1557,7 @@ async function scanJsonContent(
             line: i + 1,
             context: context.replace(/\s+/g, ' ').trim(),
             masked: maskSecret(secret, patternDef.name),
+            originalSecret: secret, // 保存原始密钥
           });
         }
       }
@@ -1675,6 +1677,7 @@ async function scanTextContent(
           line: i + 1,
           context: context.replace(/\s+/g, ' ').trim(),
           masked: maskSecret(secret, patternDef.name),
+          originalSecret: secret,
         });
       }
     }
@@ -1797,6 +1800,7 @@ async function scanFileForProjectSecrets(filePath: string, findings: ProjectSecr
               line: i + 1,
               context: context.replace(/\s+/g, ' ').trim(),
               masked: maskSecret(secret, patternDef.name),
+              originalSecret: secret,
               replacement,
             });
           }

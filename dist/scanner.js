@@ -1284,6 +1284,7 @@ async function scanJsonContent(filePath, content, patternDef, findings) {
                         line: i + 1,
                         context: context.replace(/\s+/g, ' ').trim(),
                         masked: maskSecret(secret, patternDef.name),
+                        originalSecret: secret, // 保存原始密钥
                     });
                 }
             }
@@ -1393,6 +1394,7 @@ async function scanTextContent(filePath, content, patternDef, findings) {
                     line: i + 1,
                     context: context.replace(/\s+/g, ' ').trim(),
                     masked: maskSecret(secret, patternDef.name),
+                    originalSecret: secret,
                 });
             }
         }
@@ -1482,6 +1484,7 @@ async function scanFileForProjectSecrets(filePath, findings) {
                             line: i + 1,
                             context: context.replace(/\s+/g, ' ').trim(),
                             masked: maskSecret(secret, patternDef.name),
+                            originalSecret: secret,
                             replacement,
                         });
                     }
