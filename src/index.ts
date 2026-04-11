@@ -57,7 +57,7 @@ import {
   ExportResult,
 } from './export';
 import type { ScanResult, ExportOptions, ContentType } from './types';
-import type { SessionHistory } from './scanner';
+import type { SessionHistory, ProjectSecretFinding } from './scanner';
 
 /**
  * 打印项目会话历史（按有效/无效分类）
@@ -1853,7 +1853,7 @@ scanSecretsCmd
 
       // 处理 --mask 模式
       if (options.mask) {
-        // 选择项目
+        // 获取所有有效项目
         const config = await readConfig();
         const result = await scanProjects(config);
 
@@ -1862,26 +1862,45 @@ scanSecretsCmd
           return;
         }
 
+        // 扫描所有项目，收集包含敏感信息的项目
+        console.log(chalk.bold('\n🔍 正在扫描所有项目中的敏感信息...\n'));
+
+        const projectsWithSecrets: { path: string; findings: ProjectSecretFinding[] }[] = [];
+
+        for (const projectPath of result.validProjects) {
+          const findings = await scanProjectSecrets(projectPath);
+          if (findings.length > 0) {
+            projectsWithSecrets.push({
+              path: projectPath,
+              findings,
+            });
+          }
+        }
+
+        if (projectsWithSecrets.length === 0) {
+          console.log(chalk.green('✓ 所有项目均未发现敏感信息'));
+          return;
+        }
+
+        console.log(chalk.yellow(`\n发现 ${projectsWithSecrets.length} 个项目包含敏感信息\n`));
+
+        // 只显示包含敏感信息的项目供选择
         const { selectedProject } = await inquirer.prompt([{
           type: 'list',
           name: 'selectedProject',
-          message: '选择要扫描敏感信息的项目:',
-          choices: result.validProjects.map(p => ({
-            name: p,
-            value: p,
+          message: '选择要处理的项目:',
+          choices: projectsWithSecrets.map(p => ({
+            name: `${p.path} ${chalk.gray(`(${p.findings.length} 处敏感信息)`)}`,
+            value: p.path,
           })),
           pageSize: 20,
         }]);
 
-        console.log(chalk.bold(`\n🔍 正在扫描项目: ${selectedProject}\n`));
+        // 获取选中项目的扫描结果
+        const selectedProjectData = projectsWithSecrets.find(p => p.path === selectedProject)!;
+        const findings = selectedProjectData.findings;
 
-        // 扫描项目
-        const findings = await scanProjectSecrets(selectedProject);
-
-        if (findings.length === 0) {
-          console.log(chalk.green('✓ 未发现敏感信息'));
-          return;
-        }
+        console.log(chalk.bold(`\n🔍 项目: ${selectedProject}\n`));
 
         // 按类型和文件分组显示，并准备选择列表
         console.log(chalk.red.bold(`\n⚠️ 发现 ${findings.length} 处敏感信息:\n`));
