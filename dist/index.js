@@ -1777,24 +1777,29 @@ maskSecretsCmd
             console.log(chalk_1.default.green('✓ 未发现敏感信息'));
             return;
         }
-        // 按类型和文件分组显示
+        // 按类型和文件分组显示，并准备选择列表
         console.log(chalk_1.default.red.bold(`\n⚠️ 发现 ${findings.length} 处敏感信息:\n`));
+        const findingsWithId = findings.map((f, index) => ({
+            ...f,
+            id: `${index}`,
+            displayPath: f.path.replace(selectedProject, '.'),
+        }));
         const byType = new Map();
-        for (const finding of findings) {
+        for (const finding of findingsWithId) {
             const list = byType.get(finding.type) || [];
             list.push(finding);
             byType.set(finding.type, list);
         }
-        // 显示扫描结果
+        // 显示扫描结果（带序号便于选择）
+        let globalIndex = 0;
         for (const [type, typeFindings] of byType) {
             console.log(chalk_1.default.red.bold(`  🔑 ${type} (${typeFindings.length} 处)`));
             // 按文件分组
             const byFile = new Map();
             for (const finding of typeFindings) {
-                const relativePath = finding.path.replace(selectedProject, '.');
-                const list = byFile.get(relativePath) || [];
+                const list = byFile.get(finding.displayPath) || [];
                 list.push(finding);
-                byFile.set(relativePath, list);
+                byFile.set(finding.displayPath, list);
             }
             for (const [relativePath, fileFindings] of byFile) {
                 // 路径配色：文件名白色加粗，目录青色
@@ -1809,18 +1814,37 @@ maskSecretsCmd
                 }).join(chalk_1.default.gray('/'));
                 console.log(`     ${chalk_1.default.gray('📄')} ${coloredPath}`);
                 for (const finding of fileFindings) {
-                    console.log(`       ${chalk_1.default.gray('├─ 行')} ${chalk_1.default.cyan(finding.line)}: ${chalk_1.default.yellow(finding.masked)}`);
+                    globalIndex++;
+                    console.log(`       ${chalk_1.default.gray('├─')} ${chalk_1.default.cyan(`[${finding.id}]`)} 行 ${chalk_1.default.cyan(finding.line)}: ${chalk_1.default.yellow(finding.masked)}`);
                     console.log(`       ${chalk_1.default.gray('└─ 替换:')} ${chalk_1.default.green(finding.replacement)}`);
                 }
                 console.log();
             }
         }
-        // 确认是否执行掩码
+        // 多选：选择要掩码的敏感信息
+        const { selectedIds } = await inquirer_1.default.prompt([{
+                type: 'checkbox',
+                name: 'selectedIds',
+                message: '选择要掩码替换的敏感信息（空格选择，回车确认，a全选）：',
+                choices: findingsWithId.map(f => ({
+                    name: `${f.type} - ${f.displayPath}:${f.line} ${f.masked} → ${f.replacement}`,
+                    value: f.id,
+                    checked: true, // 默认全选
+                })),
+                pageSize: 20,
+            }]);
+        if (selectedIds.length === 0) {
+            console.log(chalk_1.default.yellow('未选择任何敏感信息，操作已取消'));
+            return;
+        }
+        // 过滤选中的敏感信息
+        const selectedFindings = findingsWithId.filter(f => selectedIds.includes(f.id));
+        // 二次确认
         console.log();
         const { confirm } = await inquirer_1.default.prompt([{
                 type: 'confirm',
                 name: 'confirm',
-                message: chalk_1.default.red(`确认创建备份并替换 ${findings.length} 处敏感信息？`),
+                message: chalk_1.default.red(`确认创建备份并替换选中的 ${selectedFindings.length} 处敏感信息？`),
                 default: false,
             }]);
         if (!confirm) {
@@ -1829,7 +1853,7 @@ maskSecretsCmd
         }
         // 执行掩码
         console.log(chalk_1.default.bold('\n📝 正在创建备份并替换敏感信息...\n'));
-        const maskResult = await (0, scanner_1.maskProjectSecrets)(selectedProject, findings);
+        const maskResult = await (0, scanner_1.maskProjectSecrets)(selectedProject, selectedFindings);
         // 显示结果
         console.log(chalk_1.default.green('✓ 备份已创建'));
         console.log(`  ${chalk_1.default.gray('备份路径:')} ${maskResult.backupPath}`);

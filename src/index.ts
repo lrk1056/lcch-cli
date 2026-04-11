@@ -2048,27 +2048,39 @@ maskSecretsCmd
         return;
       }
 
-      // 按类型和文件分组显示
+      // 按类型和文件分组显示，并准备选择列表
       console.log(chalk.red.bold(`\n⚠️ 发现 ${findings.length} 处敏感信息:\n`));
 
-      const byType = new Map<string, typeof findings>();
-      for (const finding of findings) {
+      // 为每个发现项生成唯一ID，用于选择
+      type FindingWithId = typeof findings[0] & {
+        id: string;
+        displayPath: string;
+      };
+
+      const findingsWithId: FindingWithId[] = findings.map((f, index) => ({
+        ...f,
+        id: `${index}`,
+        displayPath: f.path.replace(selectedProject, '.'),
+      }));
+
+      const byType = new Map<string, FindingWithId[]>();
+      for (const finding of findingsWithId) {
         const list = byType.get(finding.type) || [];
         list.push(finding);
         byType.set(finding.type, list);
       }
 
-      // 显示扫描结果
+      // 显示扫描结果（带序号便于选择）
+      let globalIndex = 0;
       for (const [type, typeFindings] of byType) {
         console.log(chalk.red.bold(`  🔑 ${type} (${typeFindings.length} 处)`));
 
         // 按文件分组
-        const byFile = new Map<string, typeof typeFindings>();
+        const byFile = new Map<string, FindingWithId[]>();
         for (const finding of typeFindings) {
-          const relativePath = finding.path.replace(selectedProject, '.');
-          const list = byFile.get(relativePath) || [];
+          const list = byFile.get(finding.displayPath) || [];
           list.push(finding);
-          byFile.set(relativePath, list);
+          byFile.set(finding.displayPath, list);
         }
 
         for (const [relativePath, fileFindings] of byFile) {
@@ -2084,19 +2096,41 @@ maskSecretsCmd
 
           console.log(`     ${chalk.gray('📄')} ${coloredPath}`);
           for (const finding of fileFindings) {
-            console.log(`       ${chalk.gray('├─ 行')} ${chalk.cyan(finding.line)}: ${chalk.yellow(finding.masked)}`);
+            globalIndex++;
+            console.log(`       ${chalk.gray('├─')} ${chalk.cyan(`[${finding.id}]`)} 行 ${chalk.cyan(finding.line)}: ${chalk.yellow(finding.masked)}`);
             console.log(`       ${chalk.gray('└─ 替换:')} ${chalk.green(finding.replacement)}`);
           }
           console.log();
         }
       }
 
-      // 确认是否执行掩码
+      // 多选：选择要掩码的敏感信息
+      const { selectedIds } = await inquirer.prompt([{
+        type: 'checkbox',
+        name: 'selectedIds',
+        message: '选择要掩码替换的敏感信息（空格选择，回车确认，a全选）：',
+        choices: findingsWithId.map(f => ({
+          name: `${f.type} - ${f.displayPath}:${f.line} ${f.masked} → ${f.replacement}`,
+          value: f.id,
+          checked: true, // 默认全选
+        })),
+        pageSize: 20,
+      }]);
+
+      if (selectedIds.length === 0) {
+        console.log(chalk.yellow('未选择任何敏感信息，操作已取消'));
+        return;
+      }
+
+      // 过滤选中的敏感信息
+      const selectedFindings = findingsWithId.filter(f => selectedIds.includes(f.id));
+
+      // 二次确认
       console.log();
       const { confirm } = await inquirer.prompt([{
         type: 'confirm',
         name: 'confirm',
-        message: chalk.red(`确认创建备份并替换 ${findings.length} 处敏感信息？`),
+        message: chalk.red(`确认创建备份并替换选中的 ${selectedFindings.length} 处敏感信息？`),
         default: false,
       }]);
 
@@ -2108,7 +2142,7 @@ maskSecretsCmd
       // 执行掩码
       console.log(chalk.bold('\n📝 正在创建备份并替换敏感信息...\n'));
 
-      const maskResult = await maskProjectSecrets(selectedProject, findings);
+      const maskResult = await maskProjectSecrets(selectedProject, selectedFindings);
 
       // 显示结果
       console.log(chalk.green('✓ 备份已创建'));
