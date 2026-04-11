@@ -1852,15 +1852,49 @@ scanSecretsCmd
         for (const [type, typeFindings] of byType) {
           console.log(chalk.red.bold(`\n  🔑 ${type} (${typeFindings.length} 处)`));
 
+          // 按文件路径分组，合并相同的敏感信息
+          const byFile = new Map<string, Map<string, { lines: number[]; masked: string; context: string }>>();
+
           for (const finding of typeFindings) {
             const relativePath = finding.path.replace(os.homedir(), '~');
-            const lineInfo = finding.line ? `:${finding.line}` : '';
 
-            console.log(`     ${chalk.gray(relativePath)}${chalk.gray(lineInfo)}`);
-            console.log(`       ${chalk.gray('匹配内容:')} ${chalk.yellow(finding.masked)}`);
+            if (!byFile.has(relativePath)) {
+              byFile.set(relativePath, new Map());
+            }
 
-            if (options.show) {
-              console.log(`       ${chalk.red('完整内容:')} ${finding.context}`);
+            const fileFindings = byFile.get(relativePath)!;
+
+            // 使用 masked 值作为唯一标识来合并相同的敏感信息
+            const key = finding.masked;
+            if (!fileFindings.has(key)) {
+              fileFindings.set(key, {
+                lines: [],
+                masked: finding.masked,
+                context: finding.context,
+              });
+            }
+
+            const entry = fileFindings.get(key)!;
+            if (finding.line && !entry.lines.includes(finding.line)) {
+              entry.lines.push(finding.line);
+            }
+          }
+
+          // 输出合并后的结果
+          for (const [relativePath, fileFindings] of byFile) {
+            // 每个文件显示一次路径
+            console.log(`     ${chalk.gray(relativePath)}`);
+
+            for (const [, entry] of fileFindings) {
+              // 显示行号列表（排序后）
+              const lineInfo = entry.lines.length > 0
+                ? ` 行号: ${entry.lines.sort((a, b) => a - b).join(', ')}`
+                : '';
+              console.log(`       ${chalk.gray('匹配内容:')} ${chalk.yellow(entry.masked)}${chalk.gray(lineInfo)}`);
+
+              if (options.show) {
+                console.log(`       ${chalk.red('完整内容:')} ${entry.context}`);
+              }
             }
           }
         }
