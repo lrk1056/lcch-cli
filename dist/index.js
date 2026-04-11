@@ -1687,11 +1687,14 @@ scanSecretsCmd
                     console.log();
                 }
             }
+            // 输出操作提示
+            console.log(chalk_1.default.gray('提示: 空格选择/取消, a 全选/取消全选, i 反选, 回车确认'));
+            console.log();
             // 多选：选择要掩码的敏感信息
             const { selectedIds } = await inquirer_1.default.prompt([{
                     type: 'checkbox',
                     name: 'selectedIds',
-                    message: '选择要掩码替换的敏感信息（空格选择，回车确认，a全选）：',
+                    message: '选择要掩码替换的敏感信息：',
                     choices: findingsWithId.map(f => ({
                         name: `${f.type} - ${f.displayPath}:${f.line} ${f.masked} → ${f.replacement}`,
                         value: f.id,
