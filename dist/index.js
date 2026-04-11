@@ -1649,28 +1649,33 @@ scanSecretsCmd
                     }).join(chalk_1.default.gray('/'));
                     console.log(`     ${chalk_1.default.gray('📄')} ${coloredPath}`);
                     if (options.show) {
-                        // --show 模式：为每个匹配项添加序号，分组显示
+                        // --show 模式：为每个匹配项添加序号，分组显示，每项信息换行
                         const entries = Array.from(fileFindings.entries());
                         entries.forEach(([key, entry], index) => {
                             const lineCount = entry.lines.length;
-                            const lineInfo = lineCount > 0
-                                ? `${chalk_1.default.gray('行号:')} ${chalk_1.default.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
-                                : '';
+                            const sortedLines = entry.lines.sort((a, b) => a - b);
                             const isLast = index === entries.length - 1;
                             const connector = isLast ? '└─' : '├─';
                             console.log(`       ${chalk_1.default.gray(`${connector}[${index + 1}]`)} ${chalk_1.default.gray('匹配:')} ${chalk_1.default.yellow(entry.fullMatch)}`);
-                            console.log(`       ${chalk_1.default.gray(isLast ? '  ' : '│ ')}  ${chalk_1.default.gray('条数:')} ${chalk_1.default.cyan(lineCount.toString())}${lineInfo ? ' ' + lineInfo : ''}`);
+                            console.log(`       ${chalk_1.default.gray(isLast ? '  ' : '│ ')}  ${chalk_1.default.gray('条数:')} ${chalk_1.default.cyan(lineCount.toString())}`);
+                            if (sortedLines.length > 0) {
+                                console.log(`       ${chalk_1.default.gray(isLast ? '  ' : '│ ')}  ${chalk_1.default.gray('行号:')} ${chalk_1.default.cyan(sortedLines.join(', '))}`);
+                            }
                         });
                     }
                     else {
-                        // 普通模式
+                        // 普通模式：每项信息换行显示
                         const entries = Array.from(fileFindings.entries());
                         entries.forEach(([key, entry], index) => {
-                            const lineInfo = entry.lines.length > 0
-                                ? `${chalk_1.default.gray(' 行号:')} ${chalk_1.default.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
-                                : '';
                             const lineCount = entry.lines.length;
-                            console.log(`       ${chalk_1.default.gray('├─ 匹配:')} ${chalk_1.default.yellow(entry.masked)}${chalk_1.default.gray(' 条数:')} ${chalk_1.default.cyan(lineCount.toString())}${lineInfo}`);
+                            const sortedLines = entry.lines.sort((a, b) => a - b);
+                            const isLast = index === entries.length - 1;
+                            const connector = isLast ? '└─' : '├─';
+                            console.log(`       ${chalk_1.default.gray(`${connector} 匹配:`)} ${chalk_1.default.yellow(entry.masked)}`);
+                            console.log(`       ${chalk_1.default.gray(isLast ? '  ' : '│ ')}  ${chalk_1.default.gray('条数:')} ${chalk_1.default.cyan(lineCount.toString())}`);
+                            if (sortedLines.length > 0) {
+                                console.log(`       ${chalk_1.default.gray(isLast ? '  ' : '│ ')}  ${chalk_1.default.gray('行号:')} ${chalk_1.default.cyan(sortedLines.join(', '))}`);
+                            }
                         });
                     }
                     console.log(); // 每个文件后空一行
