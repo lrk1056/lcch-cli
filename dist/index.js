@@ -1648,18 +1648,26 @@ scanSecretsCmd
                         }
                     }).join(chalk_1.default.gray('/'));
                     console.log(`     ${chalk_1.default.gray('📄')} ${coloredPath}`);
-                    for (const [, entry] of fileFindings) {
-                        // 显示行号列表（排序后）
-                        const lineCount = entry.lines.length;
-                        const lineInfo = lineCount > 0
-                            ? `${chalk_1.default.gray(' 行号:')} ${chalk_1.default.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
-                            : '';
-                        if (options.show) {
-                            // --show 模式：显示完整匹配内容（如 "Bearer xxx"），匹配条数，行号换行
-                            console.log(`       ${chalk_1.default.gray('├─ 匹配:')} ${chalk_1.default.yellow(entry.fullMatch)}`);
-                            console.log(`       ${chalk_1.default.gray('├─ 条数:')} ${chalk_1.default.cyan(lineCount.toString())}${lineInfo}`);
-                        }
-                        else {
+                    if (options.show) {
+                        // --show 模式：为每个匹配项添加序号，分组显示
+                        const entries = Array.from(fileFindings.entries());
+                        entries.forEach(([key, entry], index) => {
+                            const lineCount = entry.lines.length;
+                            const lineInfo = lineCount > 0
+                                ? `${chalk_1.default.gray('行号:')} ${chalk_1.default.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
+                                : '';
+                            const isLast = index === entries.length - 1;
+                            const connector = isLast ? '└─' : '├─';
+                            console.log(`       ${chalk_1.default.gray(`${connector}[${index + 1}]`)} ${chalk_1.default.gray('匹配:')} ${chalk_1.default.yellow(entry.fullMatch)}`);
+                            console.log(`       ${chalk_1.default.gray(isLast ? '  ' : '│ ')}  ${chalk_1.default.gray('条数:')} ${chalk_1.default.cyan(lineCount.toString())}${lineInfo ? ' ' + lineInfo : ''}`);
+                        });
+                    }
+                    else {
+                        // 普通模式
+                        for (const [, entry] of fileFindings) {
+                            const lineInfo = entry.lines.length > 0
+                                ? `${chalk_1.default.gray(' 行号:')} ${chalk_1.default.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
+                                : '';
                             console.log(`       ${chalk_1.default.gray('├─ 匹配:')} ${chalk_1.default.yellow(entry.masked)}${lineInfo}`);
                         }
                     }
