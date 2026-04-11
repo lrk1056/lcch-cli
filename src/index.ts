@@ -1897,7 +1897,7 @@ scanSecretsCmd
 
               if (options.show) {
                 // --show 模式：只显示匹配的密钥本身，不包含上下文
-                console.log(`       ${chalk.yellow(entry.originalSecret)}${chalk.gray(lineInfo)}`);
+                console.log(`       ${chalk.gray('匹配内容:')} ${chalk.yellow(entry.originalSecret)}${chalk.gray(lineInfo)}`);
               } else {
                 console.log(`       ${chalk.gray('匹配内容:')} ${chalk.yellow(entry.masked)}${chalk.gray(lineInfo)}`);
               }

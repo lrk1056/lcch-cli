@@ -1640,7 +1640,7 @@ scanSecretsCmd
                             : '';
                         if (options.show) {
                             // --show 模式：只显示匹配的密钥本身，不包含上下文
-                            console.log(`       ${chalk_1.default.yellow(entry.originalSecret)}${chalk_1.default.gray(lineInfo)}`);
+                            console.log(`       ${chalk_1.default.gray('匹配内容:')} ${chalk_1.default.yellow(entry.originalSecret)}${chalk_1.default.gray(lineInfo)}`);
                         }
                         else {
                             console.log(`       ${chalk_1.default.gray('匹配内容:')} ${chalk_1.default.yellow(entry.masked)}${chalk_1.default.gray(lineInfo)}`);
