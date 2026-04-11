@@ -205,12 +205,20 @@ lcch scan-secrets --show
 | GitHub Token | GitHub 访问令牌 | `ghp_*`, `gho_*`, `github_pat_*` |
 | AWS Access Key | AWS 访问密钥 | `AKIA*` |
 | AWS Secret Key | AWS 秘密密钥 | 40位Base64字符串 |
-| JWT Token | JSON Web Token | `eyJ*.**` |
-| Bearer Token | Bearer 认证令牌 | `Bearer <token>` |
-| Database URL | 数据库连接字符串 | `mongodb://`, `postgres://`, `mysql://`, `redis://` |
+| Bearer Token | Bearer 认证令牌（含 JWT） | `Bearer <token>`, `eyJ*.**` |
+| Database URL | 数据库连接字符串 | `mongodb://`, `postgres://`, `redis://` |
 | Slack Token | Slack 访问令牌 | `xoxb-*` |
 | Stripe API Key | Stripe 支付密钥 | `sk_live_*`, `pk_live_*` |
+| API Key | 通用 API 密钥 | `*_API_KEY`, `*_APIKEY` |
 | Private Key | 私钥文件 | `-----BEGIN PRIVATE KEY-----` |
+
+**排除的示例值（避免误报）：**
+- 占位符：`xxx`, `xxxx`, `placeholder`, `your_key_here`
+- 示例关键字：`example`, `sample`, `test`, `demo`, `mock`, `fake`
+- 通用值：`token`, `key`, `secret`, `password`, `abc`
+- 标准 JWT 示例：`eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...`
+- 测试密钥：`sk-test-*`, `Bearer token`, `token456`
+- 模糊化内容：包含 `****` 或纯星号的值
 
 **扫描位置：**
 - `~/.claude/settings.json` - 全局设置
@@ -224,11 +232,19 @@ lcch scan-secrets --show
 ```
 🔍 正在扫描缓存中的敏感信息...
 
-⚠️ 发现 1 处敏感信息:
+⚠️ 发现 125 处敏感信息:
 
   🔑 Anthropic API Key (1 处)
-     ~/.claude/settings.json:3
-       匹配内容: sk-s********************cf91
+     ~/.claude/settings.json
+       匹配内容: sk-s********************cf91 行号: 3
+
+  🔑 Bearer Token (94 处)
+     ~/.claude/projects/.../6a26982c-...-093cf.jsonl
+       匹配内容: eyJh********************lSDQ 行号: 6, 48, 50, 60, 67, 88, 96
+
+  🔑 API Key (30 处)
+     ~/.claude/projects/.../79558259-...-d33a87c.jsonl
+       匹配内容: AIza********************gPLY 行号: 962, 1157, 1210
 
 ─────────────────────────────────────
   安全建议
@@ -236,8 +252,15 @@ lcch scan-secrets --show
   1. 定期清理会话历史和 resume 数据
   2. 使用环境变量而非硬编码密钥
   3. 定期轮换 API 密钥
+  4. 考虑在 ~/.claude/settings.json 中使用密钥前缀
 ─────────────────────────────────────
 ```
+
+**输出说明：**
+- 敏感信息按类型分组显示（Anthropic API Key、Bearer Token、API Key 等）
+- 同一文件中相同的敏感信息合并显示，行号以列表形式展示
+- 默认显示模糊化的密钥（前4位和后4位，中间用 `*` 代替）
+- 使用 `--show` 选项可查看完整内容（谨慎使用）
 
 ## 示例
 
@@ -327,3 +350,5 @@ lcch scan-secrets --json
 - `lcch hooks list` 按全局/项目级分类显示 hooks，命令内容完整显示不截断
 - `lcch projects export` 支持导出会话为 JSON/Markdown/HTML/Text 格式，支持交互式选择：项目、会话（按时间排序）、角色（用户/助手）、内容类型（文本/工具调用/工具结果/思考过程），默认导出全部数据，内容完整保留不截断
 - 导出默认保存到 `~/Desktop/lcch-exports`，可使用 `--output-dir` 指定目录
+- `lcch scan-secrets` 扫描缓存中的敏感信息，输出按文件分组，相同敏感信息合并显示
+- 敏感信息扫描会自动排除示例值（如 `xxx`, `placeholder`, `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9`）以减少误报
