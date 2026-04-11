@@ -1668,9 +1668,7 @@ scanSecretsCmd
             console.log(chalk_1.default.bold('  安全建议'));
             console.log(chalk_1.default.bold('─────────────────────────────────────'));
             console.log(chalk_1.default.yellow('  1. 定期清理会话历史和 resume 数据'));
-            console.log(chalk_1.default.yellow('  2. 优先使用环境变量存储密钥，并定期清理 Claude Code 缓存数据'));
-            console.log(chalk_1.default.yellow('  3. 定期轮换 API 密钥'));
-            console.log(chalk_1.default.yellow('  4. 审查 ~/.claude/settings.json，避免直接存储明文密钥'));
+            console.log(chalk_1.default.yellow('  2. 定期轮换 API 密钥'));
             console.log(chalk_1.default.bold('─────────────────────────────────────'));
         }
         console.log();
