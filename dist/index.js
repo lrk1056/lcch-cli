@@ -1631,21 +1631,37 @@ scanSecretsCmd
                 }
                 // 输出合并后的结果
                 for (const [relativePath, fileFindings] of byFile) {
-                    // 每个文件显示一次路径
-                    console.log(`     ${chalk_1.default.gray(relativePath)}`);
+                    // 每个文件显示一次路径，使用不同颜色区分路径各部分
+                    const pathParts = relativePath.split('/');
+                    const coloredPath = pathParts.map((part, index) => {
+                        if (index === pathParts.length - 1) {
+                            // 文件名用白色加粗
+                            return chalk_1.default.white.bold(part);
+                        }
+                        else if (part.startsWith('.')) {
+                            // 隐藏目录用灰色
+                            return chalk_1.default.gray(part);
+                        }
+                        else {
+                            // 普通目录用青色
+                            return chalk_1.default.cyan(part);
+                        }
+                    }).join(chalk_1.default.gray('/'));
+                    console.log(`     ${chalk_1.default.gray('📄')} ${coloredPath}`);
                     for (const [, entry] of fileFindings) {
                         // 显示行号列表（排序后）
                         const lineInfo = entry.lines.length > 0
-                            ? ` 行号: ${entry.lines.sort((a, b) => a - b).join(', ')}`
+                            ? `${chalk_1.default.gray(' 行号:')} ${chalk_1.default.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
                             : '';
                         if (options.show) {
                             // --show 模式：显示完整匹配内容（如 "Bearer xxx"）
-                            console.log(`       ${chalk_1.default.gray('匹配内容:')} ${chalk_1.default.yellow(entry.fullMatch)}${chalk_1.default.gray(lineInfo)}`);
+                            console.log(`       ${chalk_1.default.gray('├─ 匹配:')} ${chalk_1.default.yellow(entry.fullMatch)}${lineInfo}`);
                         }
                         else {
-                            console.log(`       ${chalk_1.default.gray('匹配内容:')} ${chalk_1.default.yellow(entry.masked)}${chalk_1.default.gray(lineInfo)}`);
+                            console.log(`       ${chalk_1.default.gray('├─ 匹配:')} ${chalk_1.default.yellow(entry.masked)}${lineInfo}`);
                         }
                     }
+                    console.log(); // 每个文件后空一行
                 }
             }
             console.log(chalk_1.default.bold('\n─────────────────────────────────────'));
@@ -1766,11 +1782,22 @@ maskSecretsCmd
                 byFile.set(relativePath, list);
             }
             for (const [relativePath, fileFindings] of byFile) {
-                console.log(`     ${chalk_1.default.gray(relativePath)}`);
+                // 路径配色：文件名白色加粗，目录青色
+                const pathParts = relativePath.split('/');
+                const coloredPath = pathParts.map((part, index) => {
+                    if (index === pathParts.length - 1) {
+                        return chalk_1.default.white.bold(part);
+                    }
+                    else {
+                        return chalk_1.default.cyan(part);
+                    }
+                }).join(chalk_1.default.gray('/'));
+                console.log(`     ${chalk_1.default.gray('📄')} ${coloredPath}`);
                 for (const finding of fileFindings) {
-                    console.log(`       ${chalk_1.default.gray('行')} ${chalk_1.default.cyan(finding.line)}: ${chalk_1.default.yellow(finding.masked)}`);
-                    console.log(`       ${chalk_1.default.gray('→ 替换为:')} ${chalk_1.default.green(finding.replacement)}`);
+                    console.log(`       ${chalk_1.default.gray('├─ 行')} ${chalk_1.default.cyan(finding.line)}: ${chalk_1.default.yellow(finding.masked)}`);
+                    console.log(`       ${chalk_1.default.gray('└─ 替换:')} ${chalk_1.default.green(finding.replacement)}`);
                 }
+                console.log();
             }
         }
         // 确认是否执行掩码

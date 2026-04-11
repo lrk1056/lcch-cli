@@ -1886,22 +1886,37 @@ scanSecretsCmd
 
           // 输出合并后的结果
           for (const [relativePath, fileFindings] of byFile) {
-            // 每个文件显示一次路径
-            console.log(`     ${chalk.gray(relativePath)}`);
+            // 每个文件显示一次路径，使用不同颜色区分路径各部分
+            const pathParts = relativePath.split('/');
+            const coloredPath = pathParts.map((part, index) => {
+              if (index === pathParts.length - 1) {
+                // 文件名用白色加粗
+                return chalk.white.bold(part);
+              } else if (part.startsWith('.')) {
+                // 隐藏目录用灰色
+                return chalk.gray(part);
+              } else {
+                // 普通目录用青色
+                return chalk.cyan(part);
+              }
+            }).join(chalk.gray('/'));
+
+            console.log(`     ${chalk.gray('📄')} ${coloredPath}`);
 
             for (const [, entry] of fileFindings) {
               // 显示行号列表（排序后）
               const lineInfo = entry.lines.length > 0
-                ? ` 行号: ${entry.lines.sort((a, b) => a - b).join(', ')}`
+                ? `${chalk.gray(' 行号:')} ${chalk.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
                 : '';
 
               if (options.show) {
                 // --show 模式：显示完整匹配内容（如 "Bearer xxx"）
-                console.log(`       ${chalk.gray('匹配内容:')} ${chalk.yellow(entry.fullMatch)}${chalk.gray(lineInfo)}`);
+                console.log(`       ${chalk.gray('├─ 匹配:')} ${chalk.yellow(entry.fullMatch)}${lineInfo}`);
               } else {
-                console.log(`       ${chalk.gray('匹配内容:')} ${chalk.yellow(entry.masked)}${chalk.gray(lineInfo)}`);
+                console.log(`       ${chalk.gray('├─ 匹配:')} ${chalk.yellow(entry.masked)}${lineInfo}`);
               }
             }
+            console.log(); // 每个文件后空一行
           }
         }
 
@@ -2041,11 +2056,22 @@ maskSecretsCmd
         }
 
         for (const [relativePath, fileFindings] of byFile) {
-          console.log(`     ${chalk.gray(relativePath)}`);
+          // 路径配色：文件名白色加粗，目录青色
+          const pathParts = relativePath.split('/');
+          const coloredPath = pathParts.map((part, index) => {
+            if (index === pathParts.length - 1) {
+              return chalk.white.bold(part);
+            } else {
+              return chalk.cyan(part);
+            }
+          }).join(chalk.gray('/'));
+
+          console.log(`     ${chalk.gray('📄')} ${coloredPath}`);
           for (const finding of fileFindings) {
-            console.log(`       ${chalk.gray('行')} ${chalk.cyan(finding.line)}: ${chalk.yellow(finding.masked)}`);
-            console.log(`       ${chalk.gray('→ 替换为:')} ${chalk.green(finding.replacement)}`);
+            console.log(`       ${chalk.gray('├─ 行')} ${chalk.cyan(finding.line)}: ${chalk.yellow(finding.masked)}`);
+            console.log(`       ${chalk.gray('└─ 替换:')} ${chalk.green(finding.replacement)}`);
           }
+          console.log();
         }
       }
 
