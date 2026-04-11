@@ -1349,9 +1349,12 @@ async function scanTextContent(filePath, content, patternDef, findings) {
                     lowerSecret === 'oken' || // 部分 "token"
                     // 模糊化后的密钥（扫描结果又被扫描）
                     secret.includes('****') || // 已模糊化的内容
-                    // 标准 JWT 示例头部（大小写敏感检查原始值）
+                    // 标准 JWT 示例（完整的示例，不是以该header开头的所有JWT）
+                    // 注意：只排除完整的示例JWT，不排除使用相同header的真实JWT
+                    secret === 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c' ||
+                    secret === 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ' ||
+                    // 仅header部分的示例
                     secret === 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9' ||
-                    secret.startsWith('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9') ||
                     // 文档中的截断示例
                     secret === 'eyJhbG...' ||
                     secret === 'eyJxxxx' ||
