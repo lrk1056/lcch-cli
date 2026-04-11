@@ -1664,12 +1664,14 @@ scanSecretsCmd
                     }
                     else {
                         // 普通模式
-                        for (const [, entry] of fileFindings) {
+                        const entries = Array.from(fileFindings.entries());
+                        entries.forEach(([key, entry], index) => {
                             const lineInfo = entry.lines.length > 0
                                 ? `${chalk_1.default.gray(' 行号:')} ${chalk_1.default.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
                                 : '';
-                            console.log(`       ${chalk_1.default.gray('├─ 匹配:')} ${chalk_1.default.yellow(entry.masked)}${lineInfo}`);
-                        }
+                            const lineCount = entry.lines.length;
+                            console.log(`       ${chalk_1.default.gray('├─ 匹配:')} ${chalk_1.default.yellow(entry.masked)}${chalk_1.default.gray(' 条数:')} ${chalk_1.default.cyan(lineCount.toString())}${lineInfo}`);
+                        });
                     }
                     console.log(); // 每个文件后空一行
                 }

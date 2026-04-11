@@ -1919,12 +1919,14 @@ scanSecretsCmd
               });
             } else {
               // 普通模式
-              for (const [, entry] of fileFindings) {
+              const entries = Array.from(fileFindings.entries());
+              entries.forEach(([key, entry], index) => {
                 const lineInfo = entry.lines.length > 0
                   ? `${chalk.gray(' 行号:')} ${chalk.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
                   : '';
-                console.log(`       ${chalk.gray('├─ 匹配:')} ${chalk.yellow(entry.masked)}${lineInfo}`);
-              }
+                const lineCount = entry.lines.length;
+                console.log(`       ${chalk.gray('├─ 匹配:')} ${chalk.yellow(entry.masked)}${chalk.gray(' 条数:')} ${chalk.cyan(lineCount.toString())}${lineInfo}`);
+              });
             }
             console.log(); // 每个文件后空一行
           }
