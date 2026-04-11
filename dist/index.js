@@ -1621,7 +1621,7 @@ scanSecretsCmd
                         fileFindings.set(key, {
                             lines: [],
                             masked: finding.masked,
-                            originalSecret: finding.originalSecret,
+                            fullMatch: finding.fullMatch,
                         });
                     }
                     const entry = fileFindings.get(key);
@@ -1639,8 +1639,8 @@ scanSecretsCmd
                             ? ` 行号: ${entry.lines.sort((a, b) => a - b).join(', ')}`
                             : '';
                         if (options.show) {
-                            // --show 模式：只显示匹配的密钥本身，不包含上下文
-                            console.log(`       ${chalk_1.default.gray('匹配内容:')} ${chalk_1.default.yellow(entry.originalSecret)}${chalk_1.default.gray(lineInfo)}`);
+                            // --show 模式：显示完整匹配内容（如 "Bearer xxx"）
+                            console.log(`       ${chalk_1.default.gray('匹配内容:')} ${chalk_1.default.yellow(entry.fullMatch)}${chalk_1.default.gray(lineInfo)}`);
                         }
                         else {
                             console.log(`       ${chalk_1.default.gray('匹配内容:')} ${chalk_1.default.yellow(entry.masked)}${chalk_1.default.gray(lineInfo)}`);

@@ -1857,7 +1857,7 @@ scanSecretsCmd
           console.log(chalk.red.bold(`\n  🔑 ${type} (${typeFindings.length} 处)`));
 
           // 按文件路径分组，合并相同的敏感信息
-          const byFile = new Map<string, Map<string, { lines: number[]; masked: string; originalSecret: string }>>();
+          const byFile = new Map<string, Map<string, { lines: number[]; masked: string; fullMatch: string }>>();
 
           for (const finding of typeFindings) {
             const relativePath = finding.path.replace(os.homedir(), '~');
@@ -1874,7 +1874,7 @@ scanSecretsCmd
               fileFindings.set(key, {
                 lines: [],
                 masked: finding.masked,
-                originalSecret: finding.originalSecret,
+                fullMatch: finding.fullMatch,
               });
             }
 
@@ -1896,8 +1896,8 @@ scanSecretsCmd
                 : '';
 
               if (options.show) {
-                // --show 模式：只显示匹配的密钥本身，不包含上下文
-                console.log(`       ${chalk.gray('匹配内容:')} ${chalk.yellow(entry.originalSecret)}${chalk.gray(lineInfo)}`);
+                // --show 模式：显示完整匹配内容（如 "Bearer xxx"）
+                console.log(`       ${chalk.gray('匹配内容:')} ${chalk.yellow(entry.fullMatch)}${chalk.gray(lineInfo)}`);
               } else {
                 console.log(`       ${chalk.gray('匹配内容:')} ${chalk.yellow(entry.masked)}${chalk.gray(lineInfo)}`);
               }

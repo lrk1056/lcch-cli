@@ -1226,6 +1226,7 @@ export interface SecretFinding {
   context: string;
   masked: string;
   originalSecret: string; // 原始密钥（不含上下文）
+  fullMatch: string; // 完整匹配内容（如 "Bearer xxx"）
 }
 
 /**
@@ -1550,6 +1551,9 @@ async function scanJsonContent(
           const end = Math.min(line.length, match.index! + secret.length + 50);
           const context = line.substring(start, end);
 
+          // 计算完整匹配内容
+          const fullMatch = match[0];
+
           findings.push({
             type: patternDef.name,
             description: patternDef.description,
@@ -1558,6 +1562,7 @@ async function scanJsonContent(
             context: context.replace(/\s+/g, ' ').trim(),
             masked: maskSecret(secret, patternDef.name),
             originalSecret: secret, // 保存原始密钥
+            fullMatch,
           });
         }
       }
@@ -1670,6 +1675,9 @@ async function scanTextContent(
         const end = Math.min(line.length, match.index! + secret.length + 50);
         const context = line.substring(start, end);
 
+        // 计算完整匹配内容
+        const fullMatch = match[0];
+
         findings.push({
           type: patternDef.name,
           description: patternDef.description,
@@ -1678,6 +1686,7 @@ async function scanTextContent(
           context: context.replace(/\s+/g, ' ').trim(),
           masked: maskSecret(secret, patternDef.name),
           originalSecret: secret,
+          fullMatch,
         });
       }
     }
@@ -1793,6 +1802,9 @@ async function scanFileForProjectSecrets(filePath: string, findings: ProjectSecr
             const end = Math.min(line.length, match.index! + secret.length + 50);
             const context = line.substring(start, end);
 
+            // 计算完整匹配内容
+            const fullMatch = match[0];
+
             findings.push({
               type: patternDef.name,
               description: patternDef.description,
@@ -1801,6 +1813,7 @@ async function scanFileForProjectSecrets(filePath: string, findings: ProjectSecr
               context: context.replace(/\s+/g, ' ').trim(),
               masked: maskSecret(secret, patternDef.name),
               originalSecret: secret,
+              fullMatch,
               replacement,
             });
           }

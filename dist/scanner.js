@@ -1277,6 +1277,8 @@ async function scanJsonContent(filePath, content, patternDef, findings) {
                     const start = Math.max(0, match.index - 50);
                     const end = Math.min(line.length, match.index + secret.length + 50);
                     const context = line.substring(start, end);
+                    // 计算完整匹配内容
+                    const fullMatch = match[0];
                     findings.push({
                         type: patternDef.name,
                         description: patternDef.description,
@@ -1285,6 +1287,7 @@ async function scanJsonContent(filePath, content, patternDef, findings) {
                         context: context.replace(/\s+/g, ' ').trim(),
                         masked: maskSecret(secret, patternDef.name),
                         originalSecret: secret, // 保存原始密钥
+                        fullMatch,
                     });
                 }
             }
@@ -1387,6 +1390,8 @@ async function scanTextContent(filePath, content, patternDef, findings) {
                 const start = Math.max(0, match.index - 50);
                 const end = Math.min(line.length, match.index + secret.length + 50);
                 const context = line.substring(start, end);
+                // 计算完整匹配内容
+                const fullMatch = match[0];
                 findings.push({
                     type: patternDef.name,
                     description: patternDef.description,
@@ -1395,6 +1400,7 @@ async function scanTextContent(filePath, content, patternDef, findings) {
                     context: context.replace(/\s+/g, ' ').trim(),
                     masked: maskSecret(secret, patternDef.name),
                     originalSecret: secret,
+                    fullMatch,
                 });
             }
         }
@@ -1477,6 +1483,8 @@ async function scanFileForProjectSecrets(filePath, findings) {
                         const start = Math.max(0, match.index - 50);
                         const end = Math.min(line.length, match.index + secret.length + 50);
                         const context = line.substring(start, end);
+                        // 计算完整匹配内容
+                        const fullMatch = match[0];
                         findings.push({
                             type: patternDef.name,
                             description: patternDef.description,
@@ -1485,6 +1493,7 @@ async function scanFileForProjectSecrets(filePath, findings) {
                             context: context.replace(/\s+/g, ' ').trim(),
                             masked: maskSecret(secret, patternDef.name),
                             originalSecret: secret,
+                            fullMatch,
                             replacement,
                         });
                     }

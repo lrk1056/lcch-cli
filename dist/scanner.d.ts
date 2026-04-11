@@ -258,6 +258,7 @@ export interface SecretFinding {
     context: string;
     masked: string;
     originalSecret: string;
+    fullMatch: string;
 }
 /**
  * 扫描缓存目录中的密钥
