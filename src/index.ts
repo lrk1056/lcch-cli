@@ -1612,15 +1612,17 @@ mcpCmd
       if (serverConfig.env && typeof serverConfig.env === 'object' && Object.keys(serverConfig.env).length > 0) {
         console.log(`${chalk.bold('环境变量:')}`);
         for (const [key, value] of Object.entries(serverConfig.env)) {
-          // 检测敏感信息：包含 key、token、secret、password、auth 或以 _pass 结尾的键
-          const isSecret = /key|token|secret|password|auth|_pass$/i.test(key);
+          // 检测敏感信息：包含 key、token、secret、password、auth、authorization、apikey、api-key、access_key、secret_key 或以 _pass 结尾的键
+          const isSecretKey = /key|token|secret|password|auth|authorization|apikey|api-key|access_key|secret_key|_pass$/i.test(key);
+          // 检测值是否包含敏感模式（如 Bearer token、Basic auth 等）
+          const strValue = String(value);
+          const isSecretValue = /^(Bearer\s+|Basic\s+|ApiKey\s+|Token\s+)/i.test(strValue);
           let displayValue: string;
-          if (isSecret && value && !options.show) {
+          if ((isSecretKey || isSecretValue) && value && !options.show) {
             // 模糊化显示：保留前4个字符，其余用 * 替代
-            const strValue = String(value);
             displayValue = strValue.length > 4 ? `${strValue.substring(0, 4)}****` : '****';
           } else {
-            displayValue = String(value);
+            displayValue = strValue;
           }
           console.log(`  ${chalk.gray(key)}=${chalk.cyan(displayValue)}`);
         }

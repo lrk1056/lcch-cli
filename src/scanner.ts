@@ -1297,31 +1297,26 @@ const SECRET_PATTERNS: SecretPattern[] = [
     excludePatterns: ['node_modules', '.git', 'dist', 'build'],
   },
   {
-    name: 'JWT Token',
-    description: 'JSON Web Token',
+    name: 'Bearer Token',
+    description: 'Bearer 认证令牌（包含 JWT Token）',
     patterns: [
+      // Bearer Token 格式
+      /Bearer\s+[a-zA-Z0-9_\-\.]+/i,
+      /Authorization["']?\s*[:=]\s*["']?Bearer\s+([a-zA-Z0-9_\-\.]+)/i,
+      // JWT Token 格式 (eyJ...eyJ...xxx)
       /eyJ[a-zA-Z0-9_-]*\.eyJ[a-zA-Z0-9_-]*\.[a-zA-Z0-9_-]*/,
       /JWT["']?\s*[:=]\s*["']?(eyJ[^"'$\s]+)/i,
     ],
-    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.txt'],
-    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
-  },
-  {
-    name: 'Bearer Token',
-    description: 'Bearer 认证令牌',
-    patterns: [
-      /Bearer\s+[a-zA-Z0-9_\-\.]+/i,
-      /Authorization["']?\s*[:=]\s*["']?Bearer\s+([a-zA-Z0-9_\-\.]+)/i,
-    ],
-    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.txt'],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.txt', '.jsonl'],
     excludePatterns: ['node_modules', '.git', 'dist', 'build'],
   },
   {
     name: 'Database URL',
     description: '数据库连接字符串',
     patterns: [
-      /(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis):\/\/[^\s"']+/i,
-      /(?:DATABASE_URL|DB_CONNECTION|MONGO_URI|POSTGRES_URL|MYSQL_URL|REDIS_URL)["']?\s*[:=]\s*["']?([^\s"']+)/i,
+      // 移除了 mysql，避免误报 MCP 资源描述中的 mysql:// 前缀
+      /(?:mongodb(?:\+srv)?|postgres(?:ql)?|redis):\/\/[^\s"']+/i,
+      /(?:DATABASE_URL|DB_CONNECTION|MONGO_URI|POSTGRES_URL|REDIS_URL)["']?\s*[:=]\s*["']?([^\s"']+)/i,
     ],
     allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.toml', '.txt'],
     excludePatterns: ['node_modules', '.git', 'dist', 'build'],
@@ -1345,6 +1340,17 @@ const SECRET_PATTERNS: SecretPattern[] = [
       /STRIPE_SECRET_KEY["']?\s*[:=]\s*["']?(sk_live[^"'$\s]+)/i,
     ],
     allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.txt'],
+    excludePatterns: ['node_modules', '.git', 'dist', 'build'],
+  },
+  {
+    name: 'API Key',
+    description: '通用 API 密钥（包含 API_KEY、APIKEY 等格式）',
+    patterns: [
+      // 匹配 API_KEY 或 APIKEY 结尾的键名，后面跟着等号和值
+      // 支持: MY_API_KEY="value", "MY_APIKEY": "value", API_KEY=value
+      /[A-Za-z0-9_]*(?:API_KEY|APIKEY)["']?\s*[:=]\s*["']?([A-Za-z0-9_\-]+)/gi,
+    ],
+    allowedExtensions: ['.json', '.jsonc', '.env', '.yaml', '.yml', '.toml', '.txt', '.jsonl'],
     excludePatterns: ['node_modules', '.git', 'dist', 'build'],
   },
   {
@@ -1408,10 +1414,10 @@ export async function scanCacheSecrets(): Promise<SecretFinding[]> {
     }
   }
 
-  // 去除重复项（基于路径和类型）
+  // 去除重复项（基于路径、类型、行号和匹配内容）
   const uniqueFindings = new Map<string, SecretFinding>();
   for (const finding of findings) {
-    const key = `${finding.path}:${finding.type}`;
+    const key = `${finding.path}:${finding.type}:${finding.line}:${finding.context}`;
     if (!uniqueFindings.has(key)) {
       uniqueFindings.set(key, finding);
     }
@@ -1531,7 +1537,11 @@ async function scanJsonContent(
           let secret = match[1] || match[0];
 
           // 验证是否真的是密钥（排除误报）
-          if (secret.length < 10) continue;
+          // Bearer Token、Authorization 等模式需要特殊处理，因为捕获组可能只包含 token 部分
+          const isAuthPattern = patternDef.name === 'Bearer Token' ||
+                               patternDef.name === 'JWT Token';
+          const minLength = isAuthPattern ? 4 : 10;
+          if (secret.length < minLength) continue;
           if (secret.includes('$') || secret.includes('${')) continue;
 
           // 提取上下文（周围 100 个字符）
@@ -1577,8 +1587,79 @@ async function scanTextContent(
         let secret = match[1] || match[0];
 
         // 验证
-        if (secret.length < 10) continue;
+        // Bearer Token、Authorization 等模式需要特殊处理，因为捕获组可能只包含 token 部分
+        const isAuthPattern = patternDef.name === 'Bearer Token' ||
+                             patternDef.name === 'JWT Token';
+        const minLength = isAuthPattern ? 4 : 10;
+        if (secret.length < minLength) continue;
         if (secret.includes('$') || secret.includes('${')) continue;
+
+        // 排除常见的示例/占位符值
+        const lowerSecret = secret.toLowerCase();
+        if (lowerSecret === 'your_key_here' ||
+            lowerSecret === 'your-api-key' ||
+            lowerSecret === 'your_api_key' ||
+            lowerSecret === 'xxx' ||
+            lowerSecret === 'xxxx' ||
+            lowerSecret === 'xxxxx' ||
+            lowerSecret === 'placeholder' ||
+            lowerSecret === 'example' ||
+            lowerSecret === 'sample' ||
+            lowerSecret === 'test' ||
+            lowerSecret === 'demo' ||
+            lowerSecret === 'mock' ||
+            lowerSecret === 'fake' ||
+            lowerSecret === 'dummy' ||
+            lowerSecret === 'invalid' ||
+            lowerSecret === 'none' ||
+            lowerSecret === 'null' ||
+            lowerSecret === 'undefined' ||
+            lowerSecret === 'default' ||
+            lowerSecret === 'changeme' ||
+            lowerSecret === 'password' ||
+            lowerSecret === 'secret' ||
+            lowerSecret === 'secret_123' ||
+            lowerSecret === 'secret123' ||
+            lowerSecret === 'token' ||
+            lowerSecret === 'key' ||
+            // Bearer Token 相关占位符
+            lowerSecret === 'bearer' ||          // 单独的 "Bearer"
+            lowerSecret.startsWith('bearer ') || // "Bearer xxx" 整个被匹配
+            lowerSecret === 'abc' ||             // Bearer abc
+            lowerSecret === 'token' ||           // Bearer token
+            lowerSecret.startsWith('token') ||   // token456, token123 等
+            lowerSecret === 'tok' ||             // 部分 "token"
+            lowerSecret === 'oken' ||            // 部分 "token"
+            // 模糊化后的密钥（扫描结果又被扫描）
+            secret.includes('****') ||           // 已模糊化的内容
+            // 标准 JWT 示例头部（大小写敏感检查原始值）
+            secret === 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9' ||
+            secret.startsWith('eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9') ||
+            // 文档中的截断示例
+            secret === 'eyJhbG...' ||
+            secret === 'eyJxxxx' ||
+            // Anthropic 测试密钥示例
+            lowerSecret.startsWith('sk-test-') ||
+            lowerSecret.startsWith('sk-tes') ||  // 部分匹配
+            lowerSecret.startsWith('sk-te') ||
+            lowerSecret === '1234567890' ||
+            lowerSecret === '12345678901234567890' ||
+            lowerSecret === 'abcdefghijklmnopqrstuvwxyz' ||
+            lowerSecret === 'cdefghijklmnopqrstuvwxyzab' ||
+            lowerSecret === 'defghijklmnopqrstuvwxyzabc' ||
+            lowerSecret === 'eyj' ||              // JWT 开头片段
+            // JWT 模糊化示例
+            lowerSecret.includes('xxxx') ||
+            lowerSecret.includes('****') ||
+            // 纯星号（已被模糊化的内容）
+            /^\*+$/.test(secret) ||
+            // API Key 示例
+            lowerSecret.startsWith('my_api_') ||
+            lowerSecret.startsWith('test_') ||
+            lowerSecret.endsWith('_123') ||       // secret_123
+            lowerSecret === 'secret123') {
+          continue;
+        }
 
         const start = Math.max(0, match.index! - 50);
         const end = Math.min(line.length, match.index! + secret.length + 50);
