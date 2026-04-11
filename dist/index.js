@@ -562,6 +562,7 @@ projectsCmd
                         checked: false,
                     })),
                     pageSize: 20,
+                    instructions: false,
                 }]);
             if (selectedProjects.length === 0) {
                 console.log(chalk_1.default.yellow('未选择任何项目，操作已取消'));
@@ -634,6 +635,7 @@ projectsCmd
                     checked: false,
                 })),
                 pageSize: 20,
+                instructions: false,
             }]);
         if (selectedProjects.length === 0) {
             console.log(chalk_1.default.yellow('\n未选择任何项目，操作已取消'));
@@ -670,6 +672,7 @@ projectsCmd
                         checked: true, // 默认全选
                     })),
                     pageSize: 20,
+                    instructions: false,
                 }]);
             // 解析选中的会话，按项目分组
             const selectedProjectSessions = new Map();
@@ -694,6 +697,7 @@ projectsCmd
                     { name: '助手 (assistant)', value: 'assistant', checked: true },
                 ],
                 pageSize: 10,
+                instructions: false,
             }]);
         exportOptions.roles = selectedRoles;
         // 选择要导出的内容类型
@@ -709,6 +713,7 @@ projectsCmd
                 message: '选择要导出的内容类型:',
                 choices: contentTypeChoices,
                 pageSize: 10,
+                instructions: false,
             }]);
         exportOptions.contentTypes = selectedContentTypes;
         // 选择导出格式
@@ -983,6 +988,7 @@ backupCmd
                         name: `${b.filename} (${(0, scanner_1.formatDate)(b.createdAt)})`,
                         value: b.path,
                     })),
+                    instructions: false,
                 }]);
             if (selectedBackups.length === 0) {
                 console.log(chalk_1.default.yellow('未选择任何备份'));
@@ -1687,20 +1693,18 @@ scanSecretsCmd
                     console.log();
                 }
             }
-            // 输出操作提示
-            console.log(chalk_1.default.gray('提示: 空格选择/取消, a 全选/取消全选, i 反选, 回车确认'));
-            console.log();
             // 多选：选择要掩码的敏感信息
             const { selectedIds } = await inquirer_1.default.prompt([{
                     type: 'checkbox',
                     name: 'selectedIds',
-                    message: '选择要掩码替换的敏感信息：',
+                    message: '选择要掩码替换的敏感信息（空格选择，回车确认，a全选）：',
                     choices: findingsWithId.map(f => ({
                         name: `${f.type} - ${f.displayPath}:${f.line} ${f.masked} → ${f.replacement}`,
                         value: f.id,
                         checked: true, // 默认全选
                     })),
                     pageSize: 20,
+                    instructions: false,
                 }]);
             if (selectedIds.length === 0) {
                 console.log(chalk_1.default.yellow('未选择任何敏感信息，操作已取消'));
@@ -1963,6 +1967,7 @@ ${chalk_1.default.bold('常用示例:')}
                             value: s.sessionId,
                         })),
                         pageSize: 20,
+                        instructions: false,
                     }]);
                 if (selectedSessions.length === 0) {
                     console.log(chalk_1.default.yellow('未选择任何会话，操作已取消'));

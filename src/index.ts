@@ -660,6 +660,7 @@ projectsCmd
             checked: false,
           })),
           pageSize: 20,
+          instructions: false,
         }]);
 
         if (selectedProjects.length === 0) {
@@ -745,6 +746,7 @@ projectsCmd
           checked: false,
         })),
         pageSize: 20,
+        instructions: false,
       }]);
 
       if (selectedProjects.length === 0) {
@@ -795,6 +797,7 @@ projectsCmd
             checked: true, // 默认全选
           })),
           pageSize: 20,
+          instructions: false,
         }]);
 
         // 解析选中的会话，按项目分组
@@ -822,6 +825,7 @@ projectsCmd
           { name: '助手 (assistant)', value: 'assistant', checked: true },
         ],
         pageSize: 10,
+        instructions: false,
       }]);
       exportOptions.roles = selectedRoles as ('user' | 'assistant')[];
 
@@ -839,6 +843,7 @@ projectsCmd
         message: '选择要导出的内容类型:',
         choices: contentTypeChoices,
         pageSize: 10,
+        instructions: false,
       }]);
       exportOptions.contentTypes = selectedContentTypes as ContentType[];
 
@@ -1148,6 +1153,7 @@ backupCmd
             name: `${b.filename} (${formatDate(b.createdAt)})`,
             value: b.path,
           })),
+          instructions: false,
         }]);
 
         if (selectedBackups.length === 0) {
@@ -1958,21 +1964,18 @@ scanSecretsCmd
           }
         }
 
-        // 输出操作提示
-        console.log(chalk.gray('提示: 空格选择/取消, a 全选/取消全选, i 反选, 回车确认'));
-        console.log();
-
         // 多选：选择要掩码的敏感信息
         const { selectedIds } = await inquirer.prompt([{
           type: 'checkbox',
           name: 'selectedIds',
-          message: '选择要掩码替换的敏感信息：',
+          message: '选择要掩码替换的敏感信息（空格选择，回车确认，a全选）：',
           choices: findingsWithId.map(f => ({
             name: `${f.type} - ${f.displayPath}:${f.line} ${f.masked} → ${f.replacement}`,
             value: f.id,
             checked: true, // 默认全选
           })),
           pageSize: 20,
+          instructions: false,
         }]);
 
         if (selectedIds.length === 0) {
@@ -2273,6 +2276,7 @@ ${chalk.bold('常用示例:')}
               value: s.sessionId,
             })),
             pageSize: 20,
+            instructions: false,
           }]);
 
           if (selectedSessions.length === 0) {
