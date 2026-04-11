@@ -1905,13 +1905,15 @@ scanSecretsCmd
 
             for (const [, entry] of fileFindings) {
               // 显示行号列表（排序后）
-              const lineInfo = entry.lines.length > 0
+              const lineCount = entry.lines.length;
+              const lineInfo = lineCount > 0
                 ? `${chalk.gray(' 行号:')} ${chalk.cyan(entry.lines.sort((a, b) => a - b).join(', '))}`
                 : '';
 
               if (options.show) {
-                // --show 模式：显示完整匹配内容（如 "Bearer xxx"）
-                console.log(`       ${chalk.gray('├─ 匹配:')} ${chalk.yellow(entry.fullMatch)}${lineInfo}`);
+                // --show 模式：显示完整匹配内容（如 "Bearer xxx"），匹配条数，行号换行
+                console.log(`       ${chalk.gray('├─ 匹配:')} ${chalk.yellow(entry.fullMatch)}`);
+                console.log(`       ${chalk.gray('├─ 条数:')} ${chalk.cyan(lineCount.toString())}${lineInfo}`);
               } else {
                 console.log(`       ${chalk.gray('├─ 匹配:')} ${chalk.yellow(entry.masked)}${lineInfo}`);
               }
