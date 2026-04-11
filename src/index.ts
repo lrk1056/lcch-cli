@@ -1790,7 +1790,6 @@ cacheCmd
 const scanSecretsCmd = program
   .command('scan-secrets')
   .description('扫描 Claude Code 缓存或项目中的敏感信息')
-  .option('--json', '以 JSON 格式输出', false)
   .option('--show', '显示完整密钥（不安全，仅供调试）', false)
   .option('--mask', '扫描项目并交互式掩码敏感信息', false)
   .option('--restore <backup>', '恢复指定的备份（需配合 --mask）', '')
@@ -1811,7 +1810,6 @@ ${chalk.bold('说明:')}
 
 ${chalk.bold('示例:')}
   ${chalk.cyan('lcch scan-secrets')}              扫描缓存中的密钥
-  ${chalk.cyan('lcch scan-secrets --json')}      以 JSON 格式输出
   ${chalk.cyan('lcch scan-secrets --show')}      显示完整密钥
   ${chalk.cyan('lcch scan-secrets --mask')}      扫描项目并交互式掩码敏感信息
   ${chalk.cyan('lcch scan-secrets --mask --restore <备份>')} 恢复指定备份
@@ -2013,21 +2011,6 @@ scanSecretsCmd
       console.log(chalk.bold('\n🔍 正在扫描缓存中的敏感信息...\n'));
 
       const findings = await scanCacheSecrets();
-
-      if (options.json) {
-        // JSON 格式输出
-        console.log(JSON.stringify({
-          total: findings.length,
-          findings: findings.map(f => ({
-            type: f.type,
-            description: f.description,
-            path: f.path,
-            line: f.line,
-            masked: f.masked,
-          })),
-        }, null, 2));
-        return;
-      }
 
       // 表格形式输出
       if (findings.length === 0) {

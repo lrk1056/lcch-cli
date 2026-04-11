@@ -187,9 +187,6 @@ lcch cache --json
 # 扫描缓存中的敏感信息
 lcch scan-secrets
 
-# 以 JSON 格式输出
-lcch scan-secrets --json
-
 # 显示完整密钥（不安全，仅供调试）
 lcch scan-secrets --show
 
@@ -365,7 +362,7 @@ lcch cache --json
 
 # 扫描缓存中的敏感信息
 lcch scan-secrets
-lcch scan-secrets --json
+lcch scan-secrets --show
 ```
 
 ## 注意事项
