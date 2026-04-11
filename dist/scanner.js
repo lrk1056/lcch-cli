@@ -69,6 +69,9 @@ exports.calculateGlobalStats = calculateGlobalStats;
 exports.getCacheInfo = getCacheInfo;
 exports.getPromptCacheStats = getPromptCacheStats;
 exports.scanCacheSecrets = scanCacheSecrets;
+exports.scanProjectSecrets = scanProjectSecrets;
+exports.maskProjectSecrets = maskProjectSecrets;
+exports.restoreProjectBackup = restoreProjectBackup;
 const fs = __importStar(require("fs-extra"));
 const path = __importStar(require("path"));
 const os = __importStar(require("os"));
@@ -1393,6 +1396,290 @@ async function scanTextContent(filePath, content, patternDef, findings) {
                 });
             }
         }
+    }
+}
+/**
+ * 扫描项目目录中的敏感信息
+ */
+async function scanProjectSecrets(projectPath) {
+    const findings = [];
+    // 定义要扫描的文件扩展名
+    const allowedExtensions = ['.json', '.jsonc', '.jsonl', '.env', '.yaml', '.yml', '.toml', '.txt', '.md', '.ts', '.js', '.sh'];
+    // 递归扫描目录
+    async function walkDir(dir, depth = 0) {
+        if (depth > 10)
+            return; // 限制递归深度
+        const entries = await fs.readdir(dir, { withFileTypes: true });
+        for (const entry of entries) {
+            const fullPath = path.join(dir, entry.name);
+            // 跳过特定目录
+            if (entry.isDirectory()) {
+                if (entry.name === 'node_modules' ||
+                    entry.name === '.git' ||
+                    entry.name === 'dist' ||
+                    entry.name === 'build' ||
+                    entry.name === '.next' ||
+                    entry.name === 'coverage') {
+                    continue;
+                }
+                await walkDir(fullPath, depth + 1);
+            }
+            else if (entry.isFile()) {
+                // 检查文件扩展名
+                const ext = path.extname(entry.name).toLowerCase();
+                if (!allowedExtensions.includes(ext)) {
+                    continue;
+                }
+                // 跳过过大的文件（> 10MB）
+                const stat = await fs.stat(fullPath);
+                if (stat.size > 10 * 1024 * 1024) {
+                    continue;
+                }
+                await scanFileForProjectSecrets(fullPath, findings);
+            }
+        }
+    }
+    if (await fs.pathExists(projectPath)) {
+        await walkDir(projectPath);
+    }
+    return findings;
+}
+/**
+ * 扫描单个文件中的敏感信息（用于项目扫描）
+ */
+async function scanFileForProjectSecrets(filePath, findings) {
+    try {
+        const content = await fs.readFile(filePath, 'utf-8');
+        const lines = content.split('\n');
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            for (const patternDef of SECRET_PATTERNS) {
+                for (const pattern of patternDef.patterns) {
+                    const matches = line.matchAll(new RegExp(pattern, 'gi'));
+                    for (const match of matches) {
+                        let secret = match[1] || match[0];
+                        // 验证
+                        const isAuthPattern = patternDef.name === 'Bearer Token';
+                        const minLength = isAuthPattern ? 4 : 10;
+                        if (secret.length < minLength)
+                            continue;
+                        if (secret.includes('$') || secret.includes('${'))
+                            continue;
+                        // 排除常见的示例/占位符值
+                        const lowerSecret = secret.toLowerCase();
+                        if (shouldExcludeSecret(lowerSecret, secret)) {
+                            continue;
+                        }
+                        // 生成替换值
+                        const replacement = generateReplacement(secret);
+                        const start = Math.max(0, match.index - 50);
+                        const end = Math.min(line.length, match.index + secret.length + 50);
+                        const context = line.substring(start, end);
+                        findings.push({
+                            type: patternDef.name,
+                            description: patternDef.description,
+                            path: filePath,
+                            line: i + 1,
+                            context: context.replace(/\s+/g, ' ').trim(),
+                            masked: maskSecret(secret, patternDef.name),
+                            replacement,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    catch {
+        // 跳过无法读取的文件
+    }
+}
+/**
+ * 判断是否应排除某个密钥（避免误报）
+ */
+function shouldExcludeSecret(lowerSecret, secret) {
+    return lowerSecret === 'your_key_here' ||
+        lowerSecret === 'your-api-key' ||
+        lowerSecret === 'your_api_key' ||
+        lowerSecret === 'xxx' ||
+        lowerSecret === 'xxxx' ||
+        lowerSecret === 'xxxxx' ||
+        lowerSecret === 'placeholder' ||
+        lowerSecret === 'example' ||
+        lowerSecret === 'sample' ||
+        lowerSecret === 'test' ||
+        lowerSecret === 'demo' ||
+        lowerSecret === 'mock' ||
+        lowerSecret === 'fake' ||
+        lowerSecret === 'dummy' ||
+        lowerSecret === 'invalid' ||
+        lowerSecret === 'none' ||
+        lowerSecret === 'null' ||
+        lowerSecret === 'undefined' ||
+        lowerSecret === 'default' ||
+        lowerSecret === 'changeme' ||
+        lowerSecret === 'password' ||
+        lowerSecret === 'secret' ||
+        lowerSecret === 'secret_123' ||
+        lowerSecret === 'secret123' ||
+        lowerSecret === 'token' ||
+        lowerSecret === 'key' ||
+        lowerSecret === 'bearer' ||
+        lowerSecret.startsWith('bearer ') ||
+        lowerSecret === 'abc' ||
+        lowerSecret === 'token' ||
+        lowerSecret.startsWith('token') ||
+        lowerSecret === 'tok' ||
+        lowerSecret === 'oken' ||
+        secret.includes('****') ||
+        secret === 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c' ||
+        secret === 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ' ||
+        secret === 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9' ||
+        secret === 'eyJhbG...' ||
+        secret === 'eyJxxxx' ||
+        lowerSecret.startsWith('sk-test-') ||
+        lowerSecret.startsWith('sk-tes') ||
+        lowerSecret.startsWith('sk-te') ||
+        lowerSecret === '1234567890' ||
+        lowerSecret === '12345678901234567890' ||
+        lowerSecret === 'abcdefghijklmnopqrstuvwxyz' ||
+        lowerSecret === 'cdefghijklmnopqrstuvwxyzab' ||
+        lowerSecret === 'defghijklmnopqrstuvwxyzabc' ||
+        lowerSecret === 'eyj' ||
+        lowerSecret.includes('xxxx') ||
+        lowerSecret.includes('****') ||
+        /^\*+$/.test(secret) ||
+        lowerSecret.startsWith('my_api_') ||
+        lowerSecret.startsWith('test_') ||
+        lowerSecret.endsWith('_123') ||
+        lowerSecret === 'secret123';
+}
+/**
+ * 生成替换值（保留前4位，其余用 **** 替代）
+ */
+function generateReplacement(secret) {
+    if (secret.length <= 8) {
+        return secret.substring(0, Math.min(4, secret.length)) + '****';
+    }
+    return secret.substring(0, 4) + '****';
+}
+/**
+ * 执行敏感信息掩码替换
+ */
+async function maskProjectSecrets(projectPath, findings) {
+    const result = {
+        projectPath,
+        backupPath: '',
+        findings,
+        filesModified: [],
+        totalReplacements: 0,
+    };
+    // 创建备份目录
+    const backupDir = path.join(os.homedir(), '.lcch', 'project-backups');
+    await fs.ensureDir(backupDir);
+    // 生成备份路径（使用时间戳）
+    const projectName = path.basename(projectPath);
+    const timestamp = Date.now();
+    const backupPath = path.join(backupDir, `${projectName}_backup_${timestamp}.tar.gz`);
+    result.backupPath = backupPath;
+    // 创建 tar.gz 备份
+    const { exec } = require('child_process');
+    const util = require('util');
+    const execAsync = util.promisify(exec);
+    try {
+        // 使用 tar 命令创建压缩备份
+        await execAsync(`tar -czf "${backupPath}" -C "${path.dirname(projectPath)}" "${projectName}"`);
+    }
+    catch (error) {
+        // 如果 tar 命令失败，使用简单的文件复制作为备选
+        const simpleBackupPath = path.join(backupDir, `${projectName}_backup_${timestamp}`);
+        await fs.copy(projectPath, simpleBackupPath, {
+            filter: (src) => {
+                return !src.includes('node_modules') && !src.includes('.git');
+            },
+        });
+        result.backupPath = simpleBackupPath;
+    }
+    // 按文件分组
+    const byFile = new Map();
+    for (const finding of findings) {
+        const list = byFile.get(finding.path) || [];
+        list.push(finding);
+        byFile.set(finding.path, list);
+    }
+    // 处理每个文件
+    for (const [filePath, fileFindings] of byFile) {
+        try {
+            let content = await fs.readFile(filePath, 'utf-8');
+            let modified = false;
+            // 按行号排序（从后往前替换，避免位置变化）
+            const sortedFindings = [...fileFindings].sort((a, b) => (b.line || 0) - (a.line || 0));
+            // 按行处理
+            const lines = content.split('\n');
+            for (const finding of sortedFindings) {
+                if (finding.line && finding.line <= lines.length) {
+                    const lineIndex = finding.line - 1;
+                    const originalLine = lines[lineIndex];
+                    let newLine = originalLine;
+                    // 查找并替换所有敏感信息
+                    for (const patternDef of SECRET_PATTERNS) {
+                        if (patternDef.name === finding.type) {
+                            for (const pattern of patternDef.patterns) {
+                                const matches = originalLine.matchAll(new RegExp(pattern, 'gi'));
+                                for (const match of matches) {
+                                    const matchedSecret = match[1] || match[0];
+                                    if (matchedSecret.length >= 4) {
+                                        // 检查这个匹配是否应该被排除
+                                        const lowerSecret = matchedSecret.toLowerCase();
+                                        if (!shouldExcludeSecret(lowerSecret, matchedSecret)) {
+                                            // 执行替换
+                                            const replacement = generateReplacement(matchedSecret);
+                                            newLine = newLine.replace(matchedSecret, replacement);
+                                            modified = true;
+                                            result.totalReplacements++;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    lines[lineIndex] = newLine;
+                }
+            }
+            if (modified) {
+                await fs.writeFile(filePath, lines.join('\n'), 'utf-8');
+                result.filesModified.push(filePath);
+            }
+        }
+        catch (error) {
+            // 跳过无法处理的文件
+            console.error(`处理文件失败: ${filePath}`, error);
+        }
+    }
+    return result;
+}
+/**
+ * 转义正则表达式特殊字符
+ */
+function escapeRegExp(string) {
+    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+/**
+ * 恢复项目备份
+ */
+async function restoreProjectBackup(backupPath, projectPath) {
+    // 删除当前项目目录
+    if (await fs.pathExists(projectPath)) {
+        await fs.remove(projectPath);
+    }
+    // 恢复备份
+    if (backupPath.endsWith('.tar.gz')) {
+        const { exec } = require('child_process');
+        const util = require('util');
+        const execAsync = util.promisify(exec);
+        await execAsync(`tar -xzf "${backupPath}" -C "${path.dirname(projectPath)}"`);
+    }
+    else {
+        await fs.copy(backupPath, projectPath);
     }
 }
 //# sourceMappingURL=scanner.js.map

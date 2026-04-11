@@ -262,4 +262,32 @@ export interface SecretFinding {
  * 扫描缓存目录中的密钥
  */
 export declare function scanCacheSecrets(): Promise<SecretFinding[]>;
+/**
+ * 项目敏感信息扫描结果
+ */
+export interface ProjectSecretFinding extends SecretFinding {
+    replacement: string;
+}
+/**
+ * 掩码项目敏感信息的结果
+ */
+export interface MaskProjectResult {
+    projectPath: string;
+    backupPath: string;
+    findings: ProjectSecretFinding[];
+    filesModified: string[];
+    totalReplacements: number;
+}
+/**
+ * 扫描项目目录中的敏感信息
+ */
+export declare function scanProjectSecrets(projectPath: string): Promise<ProjectSecretFinding[]>;
+/**
+ * 执行敏感信息掩码替换
+ */
+export declare function maskProjectSecrets(projectPath: string, findings: ProjectSecretFinding[]): Promise<MaskProjectResult>;
+/**
+ * 恢复项目备份
+ */
+export declare function restoreProjectBackup(backupPath: string, projectPath: string): Promise<void>;
 //# sourceMappingURL=scanner.d.ts.map

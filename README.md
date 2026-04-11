@@ -192,9 +192,35 @@ lcch scan-secrets --json
 
 # 显示完整密钥（不安全，仅供调试）
 lcch scan-secrets --show
+
+# 扫描项目中的敏感信息并掩码替换
+lcch mask-secrets
+
+# 恢复项目备份
+lcch mask-secrets --restore ~/.lcch/project-backups/<备份文件>
 ```
 
-`lcch scan-secrets` 扫描 Claude Code 缓存目录中的敏感信息。
+`lcch mask-secrets` 功能说明：
+- 交互式选择要扫描的项目
+- 自动创建备份（存储在 `~/.lcch/project-backups/`）
+- 显示发现的敏感信息及建议替换值
+- 确认后执行掩码替换（保留前4位，其余用 **** 替代）
+- 支持通过 `--restore` 恢复备份
+
+`lcch scan-secrets --show` 输出说明：
+- 只显示匹配的敏感信息本身，不包含上下文干扰
+- 密钥显示完整内容，方便查看和复制
+
+`lcch mask-secrets` 功能说明：
+
+| 特性 | 说明 |
+|------|------|
+| 扫描范围 | 项目目录下所有支持格式的文件 |
+| 备份位置 | `~/.lcch/project-backups/<项目名>_backup_<时间戳>.tar.gz` |
+| 替换规则 | 保留前4位，其余用 `****` 替代 |
+| 支持恢复 | 使用 `--restore <备份路径>` 恢复 |
+
+支持的文件格式：`.json`, `.jsonc`, `.jsonl`, `.env`, `.yaml`, `.yml`, `.toml`, `.txt`, `.md`, `.ts`, `.js`, `.sh`
 
 **检测的密钥类型：**
 
