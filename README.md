@@ -193,23 +193,33 @@ lcch scan-secrets --show
 # 扫描项目中的敏感信息并交互式掩码替换
 lcch scan-secrets --mask
 
-# 恢复项目备份
-lcch scan-secrets --mask --restore ~/.lcch/project-backups/<备份文件>
+# 恢复项目备份（恢复项目下所有备份文件）
+lcch scan-secrets --mask --restore ~/.claude/projects/<项目目录>
+
+# 列出所有掩码备份
+lcch scan-secrets --backup
 ```
 
 `lcch scan-secrets --mask` 功能说明：
 - 交互式选择要扫描的项目（按有效/无效/孤立项目分组显示）
 - 项目列表显示真实路径和对应的 `.claude/projects` 缓存路径
 - 有效项目（绿色）✓、无效项目（品红）✗、孤立项目（黄色）⚠
-- 扫描完成后显示统计概览（文件数、敏感信息类型分布）
-- 文件级多选交互：空格选择，a 全选，回车确认（默认全选）
+- 扫描完成后显示敏感信息类型分布
+- 显示涉及文件列表（仅展示）
+- 确认后自动替换项目下所有敏感信息
 - 自动创建文件级备份（每个被修改的文件会创建 `.backup.<timestamp>` 备份）
-- 二次确认后执行掩码替换（保留前4位，其余用 **** 替代）
-- 支持通过 `--mask --restore` 恢复备份（恢复后自动删除备份文件）
+- 支持通过 `--mask --restore <项目目录>` 恢复项目所有备份
 
 `lcch scan-secrets --show` 输出说明：
 - 只显示匹配的敏感信息本身，不包含上下文干扰
 - 密钥显示完整内容，方便查看和复制
+
+`lcch scan-secrets --backup` 功能说明：
+- 显示所有项目的掩码备份统计信息
+- 按项目分组显示备份列表
+- 标记有效/无效项目状态
+- 显示备份时间、文件大小等详细信息
+- 提供恢复命令提示
 
 `lcch scan-secrets --mask` 功能特性：
 
@@ -220,7 +230,8 @@ lcch scan-secrets --mask --restore ~/.lcch/project-backups/<备份文件>
 | 备份位置 | 原文件同级目录（`.backup.<timestamp>`） |
 | 备份格式 | 每个文件独立的 `.backup.<timestamp>` 文件 |
 | 替换规则 | 保留前4位，其余用 `****` 替代 |
-| 恢复后清理 | 使用 `--restore` 恢复后自动删除备份文件 |
+| 项目级恢复 | `--restore <项目目录>` 恢复项目下所有备份 |
+| 备份列表 | `--backup` 列出所有项目备份信息 |
 
 支持的文件格式：`.json`, `.jsonc`, `.jsonl`, `.env`, `.yaml`, `.yml`, `.toml`, `.txt`, `.md`, `.ts`, `.js`, `.sh`
 
@@ -389,5 +400,6 @@ lcch scan-secrets --show
 - `lcch scan-secrets` 扫描缓存中的敏感信息，输出按文件分组，相同敏感信息合并显示
 - `lcch scan-secrets --mask` 扫描项目缓存目录中的敏感信息，交互式掩码替换，自动创建文件级备份
 - `lcch scan-secrets --mask` 中项目按有效（绿色）/无效（品红）/孤立（黄色）分组显示
-- `lcch scan-secrets --mask --restore` 恢复备份后自动删除备份文件
+- `lcch scan-secrets --mask --restore <项目目录>` 恢复项目下所有备份文件
+- `lcch scan-secrets --backup` 列出所有项目的掩码备份信息
 - 敏感信息扫描会自动排除示例值（如 `xxx`, `placeholder`, `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9`）以减少误报
