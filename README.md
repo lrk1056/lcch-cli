@@ -201,7 +201,7 @@ lcch scan-secrets --mask --restore ~/.lcch/project-backups/<备份文件>
 - 交互式选择要扫描的项目
 - 扫描完成后显示发现的敏感信息列表（带序号 [0], [1]...）
 - 多选交互：空格选择，a 全选，回车确认（默认全选）
-- 自动创建备份（存储在 `~/.lcch/project-backups/`）
+- 自动创建文件级备份（每个被修改的文件会创建 `.backup.<timestamp>` 备份）
 - 显示发现的敏感信息及建议替换值
 - 二次确认后执行掩码替换（保留前4位，其余用 **** 替代）
 - 支持通过 `--mask --restore` 恢复备份
@@ -215,7 +215,8 @@ lcch scan-secrets --mask --restore ~/.lcch/project-backups/<备份文件>
 | 特性 | 说明 |
 |------|------|
 | 扫描范围 | 项目目录下所有支持格式的文件 |
-| 备份位置 | `~/.lcch/project-backups/<项目名>_backup_<时间戳>.tar.gz` |
+| 备份位置 | `~/.lcch/project-backups/` |
+| 备份格式 | 每个文件创建独立的 `.backup.<timestamp>` 备份 |
 | 替换规则 | 保留前4位，其余用 `****` 替代 |
 | 支持恢复 | 使用 `--restore <备份路径>` 恢复 |
 
@@ -384,4 +385,5 @@ lcch scan-secrets --show
 - `lcch projects export` 支持导出会话为 JSON/Markdown/HTML/Text 格式，支持交互式选择：项目、会话（按时间排序）、角色（用户/助手）、内容类型（文本/工具调用/工具结果/思考过程），默认导出全部数据，内容完整保留不截断
 - 导出默认保存到 `~/Desktop/lcch-exports`，可使用 `--output-dir` 指定目录
 - `lcch scan-secrets` 扫描缓存中的敏感信息，输出按文件分组，相同敏感信息合并显示
+- `lcch scan-secrets --mask` 扫描项目敏感信息并交互式掩码替换，自动创建文件级备份
 - 敏感信息扫描会自动排除示例值（如 `xxx`, `placeholder`, `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9`）以减少误报

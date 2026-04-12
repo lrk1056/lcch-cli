@@ -71,7 +71,6 @@ exports.getPromptCacheStats = getPromptCacheStats;
 exports.scanCacheSecrets = scanCacheSecrets;
 exports.scanProjectSecrets = scanProjectSecrets;
 exports.maskProjectSecrets = maskProjectSecrets;
-exports.restoreProjectBackup = restoreProjectBackup;
 const fs = __importStar(require("fs-extra"));
 const path = __importStar(require("path"));
 const os = __importStar(require("os"));
@@ -1408,11 +1407,10 @@ async function scanTextContent(filePath, content, patternDef, findings) {
 }
 /**
  * 扫描项目目录中的敏感信息
+ * 使用与 scanCacheSecrets 相同的扫描规则
  */
 async function scanProjectSecrets(projectPath) {
     const findings = [];
-    // 定义要扫描的文件扩展名
-    const allowedExtensions = ['.json', '.jsonc', '.jsonl', '.env', '.yaml', '.yml', '.toml', '.txt', '.md', '.ts', '.js', '.sh'];
     // 递归扫描目录
     async function walkDir(dir, depth = 0) {
         if (depth > 10)
@@ -1433,16 +1431,7 @@ async function scanProjectSecrets(projectPath) {
                 await walkDir(fullPath, depth + 1);
             }
             else if (entry.isFile()) {
-                // 检查文件扩展名
-                const ext = path.extname(entry.name).toLowerCase();
-                if (!allowedExtensions.includes(ext)) {
-                    continue;
-                }
-                // 跳过过大的文件（> 10MB）
-                const stat = await fs.stat(fullPath);
-                if (stat.size > 10 * 1024 * 1024) {
-                    continue;
-                }
+                // 使用与 scanFileForSecrets 相同的扫描逻辑
                 await scanFileForProjectSecrets(fullPath, findings);
             }
         }
@@ -1454,55 +1443,157 @@ async function scanProjectSecrets(projectPath) {
 }
 /**
  * 扫描单个文件中的敏感信息（用于项目扫描）
+ * 使用与 scanFileForSecrets 相同的扫描规则和过滤逻辑
  */
 async function scanFileForProjectSecrets(filePath, findings) {
+    // 检查是否应该扫描此文件
+    const fileName = path.basename(filePath);
+    const ext = path.extname(filePath).toLowerCase();
+    // 跳过二进制文件和日志
+    if (['.log', '.bin', '.dat', '.sqlite', '.db'].includes(ext)) {
+        return;
+    }
+    // 跳过过大的文件（> 10MB）
     try {
-        const content = await fs.readFile(filePath, 'utf-8');
+        const stat = await fs.stat(filePath);
+        if (stat.size > 10 * 1024 * 1024) {
+            return;
+        }
+    }
+    catch {
+        return;
+    }
+    // 检查每个模式
+    for (const patternDef of SECRET_PATTERNS) {
+        // 检查扩展名
+        if (patternDef.allowedExtensions.length > 0 &&
+            !patternDef.allowedExtensions.includes(ext) &&
+            !patternDef.allowedExtensions.includes('*')) {
+            continue;
+        }
+        // 检查排除模式
+        const shouldExclude = patternDef.excludePatterns.some(exc => filePath.includes(`/node_modules/`) ||
+            filePath.includes(`/${exc}/`) ||
+            fileName === exc);
+        if (shouldExclude) {
+            continue;
+        }
+        try {
+            const content = await fs.readFile(filePath, 'utf-8');
+            // 对于 JSON 文件，尝试解析并只扫描值
+            if (ext === '.json' || ext === '.jsonc') {
+                await scanJsonContentForProject(filePath, content, patternDef, findings);
+            }
+            else {
+                await scanTextContentForProject(filePath, content, patternDef, findings);
+            }
+        }
+        catch {
+            // 跳过无法读取的文件（二进制文件等）
+        }
+    }
+}
+/**
+ * 扫描 JSON 内容（用于项目扫描）
+ */
+async function scanJsonContentForProject(filePath, content, patternDef, findings) {
+    try {
+        // 简化处理：将 JSON 转换为行以便逐行扫描
         const lines = content.split('\n');
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
-            for (const patternDef of SECRET_PATTERNS) {
-                for (const pattern of patternDef.patterns) {
-                    const matches = line.matchAll(new RegExp(pattern, 'gi'));
-                    for (const match of matches) {
-                        let secret = match[1] || match[0];
-                        // 验证
-                        const isAuthPattern = patternDef.name === 'Bearer Token';
-                        const minLength = isAuthPattern ? 4 : 10;
-                        if (secret.length < minLength)
-                            continue;
-                        if (secret.includes('$') || secret.includes('${'))
-                            continue;
-                        // 排除常见的示例/占位符值
-                        const lowerSecret = secret.toLowerCase();
-                        if (shouldExcludeSecret(lowerSecret, secret)) {
-                            continue;
-                        }
-                        // 生成替换值
-                        const replacement = generateReplacement(secret);
-                        const start = Math.max(0, match.index - 50);
-                        const end = Math.min(line.length, match.index + secret.length + 50);
-                        const context = line.substring(start, end);
-                        // 计算完整匹配内容
-                        const fullMatch = match[0];
-                        findings.push({
-                            type: patternDef.name,
-                            description: patternDef.description,
-                            path: filePath,
-                            line: i + 1,
-                            context: context.replace(/\s+/g, ' ').trim(),
-                            masked: maskSecret(secret, patternDef.name),
-                            originalSecret: secret,
-                            fullMatch,
-                            replacement,
-                        });
+            for (const pattern of patternDef.patterns) {
+                const matches = line.matchAll(new RegExp(pattern, 'gi'));
+                for (const match of matches) {
+                    // 提取密钥（从匹配组或完整匹配）
+                    let secret = match[1] || match[0];
+                    // 验证是否真的是密钥（排除误报）
+                    // Bearer Token、Authorization 等模式需要特殊处理，因为捕获组可能只包含 token 部分
+                    const isAuthPattern = patternDef.name === 'Bearer Token' ||
+                        patternDef.name === 'JWT Token';
+                    const minLength = isAuthPattern ? 4 : 10;
+                    if (secret.length < minLength)
+                        continue;
+                    if (secret.includes('$') || secret.includes('${'))
+                        continue;
+                    // 排除常见的示例/占位符值（使用与 cache 扫描相同的逻辑）
+                    const lowerSecret = secret.toLowerCase();
+                    if (shouldExcludeSecret(lowerSecret, secret)) {
+                        continue;
                     }
+                    // 生成替换值
+                    const replacement = generateReplacement(secret);
+                    // 提取上下文（周围 100 个字符）
+                    const start = Math.max(0, match.index - 50);
+                    const end = Math.min(line.length, match.index + secret.length + 50);
+                    const context = line.substring(start, end);
+                    // 计算完整匹配内容
+                    const fullMatch = match[0];
+                    findings.push({
+                        type: patternDef.name,
+                        description: patternDef.description,
+                        path: filePath,
+                        line: i + 1,
+                        context: context.replace(/\s+/g, ' ').trim(),
+                        masked: maskSecret(secret, patternDef.name),
+                        originalSecret: secret,
+                        fullMatch,
+                        replacement,
+                    });
                 }
             }
         }
     }
     catch {
-        // 跳过无法读取的文件
+        // JSON 解析失败，尝试作为纯文本处理
+        await scanTextContentForProject(filePath, content, patternDef, findings);
+    }
+}
+/**
+ * 扫描纯文本内容（用于项目扫描）
+ */
+async function scanTextContentForProject(filePath, content, patternDef, findings) {
+    const lines = content.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        for (const pattern of patternDef.patterns) {
+            const matches = line.matchAll(new RegExp(pattern, 'gi'));
+            for (const match of matches) {
+                let secret = match[1] || match[0];
+                // 验证
+                // Bearer Token、Authorization 等模式需要特殊处理，因为捕获组可能只包含 token 部分
+                const isAuthPattern = patternDef.name === 'Bearer Token' ||
+                    patternDef.name === 'JWT Token';
+                const minLength = isAuthPattern ? 4 : 10;
+                if (secret.length < minLength)
+                    continue;
+                if (secret.includes('$') || secret.includes('${'))
+                    continue;
+                // 排除常见的示例/占位符值（使用与 cache 扫描相同的逻辑）
+                const lowerSecret = secret.toLowerCase();
+                if (shouldExcludeSecret(lowerSecret, secret)) {
+                    continue;
+                }
+                // 生成替换值
+                const replacement = generateReplacement(secret);
+                const start = Math.max(0, match.index - 50);
+                const end = Math.min(line.length, match.index + secret.length + 50);
+                const context = line.substring(start, end);
+                // 计算完整匹配内容
+                const fullMatch = match[0];
+                findings.push({
+                    type: patternDef.name,
+                    description: patternDef.description,
+                    path: filePath,
+                    line: i + 1,
+                    context: context.replace(/\s+/g, ' ').trim(),
+                    masked: maskSecret(secret, patternDef.name),
+                    originalSecret: secret,
+                    fullMatch,
+                    replacement,
+                });
+            }
+        }
     }
 }
 /**
@@ -1576,41 +1667,16 @@ function generateReplacement(secret) {
 }
 /**
  * 执行敏感信息掩码替换
+ * 只在包含敏感信息的文件旁边创建备份（aaa.jsonl.backup.时间戳）
  */
 async function maskProjectSecrets(projectPath, findings) {
     const result = {
         projectPath,
-        backupPath: '',
+        backups: [],
         findings,
         filesModified: [],
         totalReplacements: 0,
     };
-    // 创建备份目录
-    const backupDir = path.join(os.homedir(), '.lcch', 'project-backups');
-    await fs.ensureDir(backupDir);
-    // 生成备份路径（使用时间戳）
-    const projectName = path.basename(projectPath);
-    const timestamp = Date.now();
-    const backupPath = path.join(backupDir, `${projectName}_backup_${timestamp}.tar.gz`);
-    result.backupPath = backupPath;
-    // 创建 tar.gz 备份
-    const { exec } = require('child_process');
-    const util = require('util');
-    const execAsync = util.promisify(exec);
-    try {
-        // 使用 tar 命令创建压缩备份
-        await execAsync(`tar -czf "${backupPath}" -C "${path.dirname(projectPath)}" "${projectName}"`);
-    }
-    catch (error) {
-        // 如果 tar 命令失败，使用简单的文件复制作为备选
-        const simpleBackupPath = path.join(backupDir, `${projectName}_backup_${timestamp}`);
-        await fs.copy(projectPath, simpleBackupPath, {
-            filter: (src) => {
-                return !src.includes('node_modules') && !src.includes('.git');
-            },
-        });
-        result.backupPath = simpleBackupPath;
-    }
     // 按文件分组
     const byFile = new Map();
     for (const finding of findings) {
@@ -1621,6 +1687,15 @@ async function maskProjectSecrets(projectPath, findings) {
     // 处理每个文件
     for (const [filePath, fileFindings] of byFile) {
         try {
+            // 1. 先创建文件备份（在相同目录下）
+            const timestamp = Date.now();
+            const backupPath = `${filePath}.backup.${timestamp}`;
+            await fs.copy(filePath, backupPath);
+            result.backups.push({
+                originalPath: filePath,
+                backupPath,
+            });
+            // 2. 读取文件内容并执行掩码替换
             let content = await fs.readFile(filePath, 'utf-8');
             let modified = false;
             // 按行号排序（从后往前替换，避免位置变化）
@@ -1674,24 +1749,5 @@ async function maskProjectSecrets(projectPath, findings) {
  */
 function escapeRegExp(string) {
     return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-/**
- * 恢复项目备份
- */
-async function restoreProjectBackup(backupPath, projectPath) {
-    // 删除当前项目目录
-    if (await fs.pathExists(projectPath)) {
-        await fs.remove(projectPath);
-    }
-    // 恢复备份
-    if (backupPath.endsWith('.tar.gz')) {
-        const { exec } = require('child_process');
-        const util = require('util');
-        const execAsync = util.promisify(exec);
-        await execAsync(`tar -xzf "${backupPath}" -C "${path.dirname(projectPath)}"`);
-    }
-    else {
-        await fs.copy(backupPath, projectPath);
-    }
 }
 //# sourceMappingURL=scanner.js.map

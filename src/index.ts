@@ -10,6 +10,7 @@
 import { program } from 'commander';
 import chalk from 'chalk';
 import inquirer from 'inquirer';
+import { checkbox, confirm, input, select } from '@inquirer/prompts';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import * as os from 'os';
@@ -41,7 +42,6 @@ import {
   scanCacheSecrets,
   scanProjectSecrets,
   maskProjectSecrets,
-  restoreProjectBackup,
 } from './scanner';
 import {
   createBackup,
@@ -388,27 +388,28 @@ async function printProjectResumes(
     }
 
     console.log();
-    const { selectedResumes } = await inquirer.prompt([{
-      type: 'checkbox',
-      name: 'selectedResumes',
+    const selectedResumes = await checkbox({
       message: '选择要删除的 resume（空格选择，回车确认）:',
-      choices: filteredChoices,
+      choices: filteredChoices.map((c: any) => ({ name: c.name, value: c.value, checked: c.checked })),
       pageSize: 20,
-    }]);
+      theme: {
+        style: {
+          keysHelpTip: () => undefined,
+        },
+      },
+    });
 
     if (selectedResumes.length === 0) {
       console.log(chalk.yellow('未选择任何 resume，操作已取消'));
       return;
     }
 
-    const { confirm } = await inquirer.prompt([{
-      type: 'confirm',
-      name: 'confirm',
+    const confirmed = await confirm({
       message: chalk.red(`确认删除选中的 ${selectedResumes.length} 个 resume？`),
       default: false,
-    }]);
+    });
 
-    if (!confirm) {
+    if (!confirmed) {
       console.log(chalk.yellow('操作已取消'));
       return;
     }
@@ -468,6 +469,7 @@ ${chalk.bold('常用命令:')}
     ${chalk.cyan('lcch scan-secrets')}             扫描缓存中的密钥
     ${chalk.cyan('lcch scan-secrets --show')}      显示完整密钥
     ${chalk.cyan('lcch scan-secrets --mask')}      扫描并掩码项目中的敏感信息
+    ${chalk.cyan('lcch scan-secrets --mask --restore <备份文件>')} 恢复指定备份文件
 
   ${chalk.bold('配置信息:')}
     ${chalk.cyan('lcch config path')}               显示配置文件路径
@@ -650,9 +652,7 @@ projectsCmd
         }
       } else {
         // 交互式选择要删除的项目
-        const { selectedProjects } = await inquirer.prompt([{
-          type: 'checkbox',
-          name: 'selectedProjects',
+        const selectedProjects = await checkbox({
           message: '选择要删除的无效项目（空格选择，回车确认，a 全选）:',
           choices: result.invalidProjects.map(p => ({
             name: p,
@@ -660,8 +660,12 @@ projectsCmd
             checked: false,
           })),
           pageSize: 20,
-          instructions: false,
-        }]);
+          theme: {
+            style: {
+              keysHelpTip: () => undefined,
+            },
+          },
+        });
 
         if (selectedProjects.length === 0) {
           console.log(chalk.yellow('未选择任何项目，操作已取消'));
@@ -736,9 +740,7 @@ projectsCmd
       console.log(chalk.bold(`\n发现 ${projectsWithSessions.length} 个项目有会话数据:\n`));
 
       // 选择要导出的项目
-      const { selectedProjects } = await inquirer.prompt([{
-        type: 'checkbox',
-        name: 'selectedProjects',
+      const selectedProjects = await checkbox({
         message: '选择要导出会话的项目（空格选择，回车确认）:',
         choices: projectsWithSessions.map(p => ({
           name: `${path.basename(p)} ${chalk.gray(p)}`,
@@ -746,8 +748,12 @@ projectsCmd
           checked: false,
         })),
         pageSize: 20,
-        instructions: false,
-      }]);
+        theme: {
+          style: {
+            keysHelpTip: () => undefined,
+          },
+        },
+      });
 
       if (selectedProjects.length === 0) {
         console.log(chalk.yellow('\n未选择任何项目，操作已取消'));
@@ -787,9 +793,7 @@ projectsCmd
       if (allSessions.length > 0) {
         console.log(chalk.bold(`\n共发现 ${allSessions.length} 个会话\n`));
 
-        const { selectedSessions } = await inquirer.prompt([{
-          type: 'checkbox',
-          name: 'selectedSessions',
+        const selectedSessions = await checkbox({
           message: '选择要导出的会话（空格选择，回车确认）:',
           choices: allSessions.map(s => ({
             name: s.label,
@@ -797,8 +801,12 @@ projectsCmd
             checked: true, // 默认全选
           })),
           pageSize: 20,
-          instructions: false,
-        }]);
+          theme: {
+            style: {
+              keysHelpTip: () => undefined,
+            },
+          },
+        });
 
         // 解析选中的会话，按项目分组
         const selectedProjectSessions = new Map<string, string[]>();
@@ -816,17 +824,19 @@ projectsCmd
       }
 
       // 选择要导出的角色
-      const { selectedRoles } = await inquirer.prompt([{
-        type: 'checkbox',
-        name: 'selectedRoles',
+      const selectedRoles = await checkbox({
         message: '选择要导出的角色:',
         choices: [
           { name: '用户 (user)', value: 'user', checked: true },
           { name: '助手 (assistant)', value: 'assistant', checked: true },
         ],
         pageSize: 10,
-        instructions: false,
-      }]);
+        theme: {
+          style: {
+            keysHelpTip: () => undefined,
+          },
+        },
+      });
       exportOptions.roles = selectedRoles as ('user' | 'assistant')[];
 
       // 选择要导出的内容类型
@@ -837,14 +847,16 @@ projectsCmd
         { name: '思考过程 (thinking)', value: 'thinking', checked: true },
       ];
 
-      const { selectedContentTypes } = await inquirer.prompt([{
-        type: 'checkbox',
-        name: 'selectedContentTypes',
+      const selectedContentTypes = await checkbox({
         message: '选择要导出的内容类型:',
         choices: contentTypeChoices,
         pageSize: 10,
-        instructions: false,
-      }]);
+        theme: {
+          style: {
+            keysHelpTip: () => undefined,
+          },
+        },
+      });
       exportOptions.contentTypes = selectedContentTypes as ContentType[];
 
       // 选择导出格式
@@ -1145,30 +1157,30 @@ backupCmd
           return;
         }
 
-        const { selectedBackups } = await inquirer.prompt([{
-          type: 'checkbox',
-          name: 'selectedBackups',
+        const selectedBackups = await checkbox({
           message: '选择要删除的备份（空格选择，回车确认）:',
           choices: backups.map(b => ({
             name: `${b.filename} (${formatDate(b.createdAt)})`,
             value: b.path,
           })),
-          instructions: false,
-        }]);
+          theme: {
+            style: {
+              keysHelpTip: () => undefined,
+            },
+          },
+        });
 
         if (selectedBackups.length === 0) {
           console.log(chalk.yellow('未选择任何备份'));
           return;
         }
 
-        const { confirm } = await inquirer.prompt([{
-          type: 'confirm',
-          name: 'confirm',
+        const confirmedDelete = await confirm({
           message: chalk.red(`确认删除选中的 ${selectedBackups.length} 个备份？`),
           default: false,
-        }]);
+        });
 
-        if (!confirm) {
+        if (!confirmedDelete) {
           console.log(chalk.yellow('操作已取消'));
           return;
         }
@@ -1818,7 +1830,7 @@ ${chalk.bold('示例:')}
   ${chalk.cyan('lcch scan-secrets')}              扫描缓存中的密钥
   ${chalk.cyan('lcch scan-secrets --show')}      显示完整密钥
   ${chalk.cyan('lcch scan-secrets --mask')}      扫描项目并交互式掩码敏感信息
-  ${chalk.cyan('lcch scan-secrets --mask --restore <备份>')} 恢复指定备份
+  ${chalk.cyan('lcch scan-secrets --mask --restore <备份文件>')} 恢复指定备份文件
 `);
 
 // lcch cache scan-secrets - 扫描密钥
@@ -1833,17 +1845,21 @@ scanSecretsCmd
           process.exit(1);
         }
 
-        const { projectPath } = await inquirer.prompt([{
-          type: 'input',
-          name: 'projectPath',
-          message: '输入项目路径（用于恢复备份）:',
-          validate: (input: string) => input ? true : '项目路径不能为空',
-        }]);
+        // 从备份文件名推断原文件路径
+        // 备份格式: /path/to/file.json.backup.1234567890
+        const backupMatch = backupPath.match(/^(.+)\.backup\.\d+$/);
+        if (!backupMatch) {
+          console.error(chalk.red(`错误: 无效的备份文件路径格式: ${backupPath}`));
+          console.error(chalk.gray('  备份文件格式应为: <原文件路径>.backup.<时间戳>'));
+          process.exit(1);
+        }
+
+        const originalPath = backupMatch[1];
 
         const { confirm } = await inquirer.prompt([{
           type: 'confirm',
           name: 'confirm',
-          message: chalk.yellow(`确认从 ${path.basename(backupPath)} 恢复项目？当前项目将被覆盖。`),
+          message: chalk.yellow(`确认从 ${path.basename(backupPath)} 恢复文件？原文件将被覆盖。`),
           default: false,
         }]);
 
@@ -1852,8 +1868,10 @@ scanSecretsCmd
           return;
         }
 
-        await restoreProjectBackup(backupPath, projectPath);
-        console.log(chalk.green(`✓ 备份已成功恢复到: ${projectPath}`));
+        // 恢复单个文件
+        await fs.copy(backupPath, originalPath);
+        console.log(chalk.green(`✓ 文件已成功恢复: ${originalPath}`));
+        console.log(chalk.gray(`  备份文件: ${backupPath}`));
         return;
       }
 
@@ -1965,9 +1983,7 @@ scanSecretsCmd
         }
 
         // 多选：选择要掩码的敏感信息
-        const { selectedIds } = await inquirer.prompt([{
-          type: 'checkbox',
-          name: 'selectedIds',
+        const selectedIds = await checkbox({
           message: '选择要掩码替换的敏感信息（空格选择，回车确认，a全选）：',
           choices: findingsWithId.map(f => ({
             name: `${f.type} - ${f.displayPath}:${f.line} ${f.masked} → ${f.replacement}`,
@@ -1975,8 +1991,12 @@ scanSecretsCmd
             checked: true, // 默认全选
           })),
           pageSize: 20,
-          instructions: false,
-        }]);
+          theme: {
+            style: {
+              keysHelpTip: () => undefined,
+            },
+          },
+        });
 
         if (selectedIds.length === 0) {
           console.log(chalk.yellow('未选择任何敏感信息，操作已取消'));
@@ -1988,14 +2008,12 @@ scanSecretsCmd
 
         // 二次确认
         console.log();
-        const { confirm } = await inquirer.prompt([{
-          type: 'confirm',
-          name: 'confirm',
+        const confirmedMask = await confirm({
           message: chalk.red(`确认创建备份并替换选中的 ${selectedFindings.length} 处敏感信息？`),
           default: false,
-        }]);
+        });
 
-        if (!confirm) {
+        if (!confirmedMask) {
           console.log(chalk.yellow('操作已取消'));
           return;
         }
@@ -2007,7 +2025,12 @@ scanSecretsCmd
 
         // 显示结果
         console.log(chalk.green('✓ 备份已创建'));
-        console.log(`  ${chalk.gray('备份路径:')} ${maskResult.backupPath}`);
+        console.log(`  ${chalk.gray('备份文件数:')} ${maskResult.backups.length}`);
+        for (const backup of maskResult.backups) {
+          const relativeOriginal = backup.originalPath.replace(selectedProject, '.');
+          const backupFilename = path.basename(backup.backupPath);
+          console.log(`    ${chalk.cyan(relativeOriginal)} ${chalk.gray('→')} ${chalk.yellow(backupFilename)}`);
+        }
         console.log();
 
         console.log(chalk.green(`✓ 掩码替换完成`));
@@ -2025,8 +2048,11 @@ scanSecretsCmd
 
         console.log();
         console.log(chalk.bold('─────────────────────────────────────'));
-        console.log(chalk.yellow('如需恢复原始文件，请运行:'));
-        console.log(`  lcch scan-secrets --mask --restore ${maskResult.backupPath}`);
+        console.log(chalk.yellow('如需恢复原始文件，请运行以下命令：'));
+        console.log(chalk.gray('  # 恢复单个文件'));
+        console.log(`  lcch scan-secrets --mask --restore ${maskResult.backups[0]?.backupPath || '<备份路径>'}`);
+        console.log(chalk.gray('  # 或者手动复制备份文件：'));
+        console.log(`  cp ${maskResult.backups[0]?.backupPath || '<备份路径>'} ${maskResult.backups[0]?.originalPath || '<原文件路径>'}`);
         console.log(chalk.bold('─────────────────────────────────────'));
         console.log();
 
@@ -2047,9 +2073,94 @@ scanSecretsCmd
         console.log(chalk.gray('    - ~/.claude/history.jsonl'));
         console.log(chalk.gray('    - ~/.claude/session-env/'));
       } else {
-        console.log(chalk.red.bold(`\n⚠️ 发现 ${findings.length} 处敏感信息:\n`));
+        // 读取配置并扫描项目状态
+        const config = await readConfig();
+        const scanResult = await scanProjects(config);
 
-        // 按类型分组
+        // 构建项目状态映射
+        const validProjectsSet = new Set(scanResult.validProjects);
+        const invalidProjectsSet = new Set(scanResult.invalidProjects);
+        const allConfigProjects = new Set([...scanResult.validProjects, ...scanResult.invalidProjects]);
+
+        // 构建 normalizedPath -> projectPath 的映射
+        const normalizedToProjectMap = new Map<string, string>();
+        for (const configPath of allConfigProjects) {
+          const configNormalizedPath = configPath.replace(/\//g, '-');
+          normalizedToProjectMap.set(configNormalizedPath, configPath);
+        }
+
+        // 按状态分类收集涉及的项目
+        const validWithSecrets: string[] = [];
+        const invalidWithSecrets: string[] = [];
+        const orphanedWithSecrets: string[] = [];
+
+        // 收集所有涉及的 normalizedPath
+        const involvedNormalizedPaths = new Set<string>();
+        for (const finding of findings) {
+          const projectsMatch = finding.path.match(/\.claude\/projects\/([^/]+)/);
+          if (projectsMatch) {
+            involvedNormalizedPaths.add(projectsMatch[1]);
+          }
+        }
+
+        // 分类项目
+        for (const normalizedPath of involvedNormalizedPaths) {
+          const projectPath = normalizedToProjectMap.get(normalizedPath);
+          if (projectPath) {
+            // 在配置中
+            if (validProjectsSet.has(projectPath)) {
+              validWithSecrets.push(projectPath);
+            } else {
+              invalidWithSecrets.push(projectPath);
+            }
+          } else {
+            // 不在配置中（孤立项目）
+            orphanedWithSecrets.push(normalizedPath);
+          }
+        }
+
+        const totalProjects = validWithSecrets.length + invalidWithSecrets.length + orphanedWithSecrets.length;
+
+        console.log(chalk.red.bold(`\n⚠️ 发现 ${findings.length} 处敏感信息（涉及 ${totalProjects} 个项目）\n`));
+
+        // 显示涉及的项目列表（按状态分组）
+        if (totalProjects > 0) {
+          console.log(chalk.bold('📁 涉及项目列表:'));
+
+          // 有效项目
+          if (validWithSecrets.length > 0) {
+            console.log(chalk.green(`\n  ✓ 有效项目 (${validWithSecrets.length} 个):`));
+            for (const projectPath of validWithSecrets.sort()) {
+              const shortPath = projectPath.replace(os.homedir(), '~');
+              const normalizedPath = projectPath.replace(/\//g, '-');
+              console.log(`    ${chalk.green('•')} ${chalk.cyan(shortPath)}`);
+              console.log(`      ${chalk.gray('~/.claude/projects/' + normalizedPath)}`);
+            }
+          }
+
+          // 无效项目
+          if (invalidWithSecrets.length > 0) {
+            console.log(chalk.red(`\n  ✗ 无效项目 (${invalidWithSecrets.length} 个):`));
+            for (const projectPath of invalidWithSecrets.sort()) {
+              const shortPath = projectPath.replace(os.homedir(), '~');
+              const normalizedPath = projectPath.replace(/\//g, '-');
+              console.log(`    ${chalk.red('•')} ${chalk.magenta(shortPath)}`);
+              console.log(`      ${chalk.gray('~/.claude/projects/' + normalizedPath)}`);
+            }
+          }
+
+          // 孤立项目
+          if (orphanedWithSecrets.length > 0) {
+            console.log(chalk.yellow(`\n  ⚠ 孤立项目 (${orphanedWithSecrets.length} 个 - 已删除但数据仍存在):`));
+            for (const normalizedPath of orphanedWithSecrets.sort()) {
+              console.log(`    ${chalk.yellow('•')} ${chalk.yellow(normalizedPath)}`);
+            }
+          }
+
+          console.log();
+        }
+
+        // 按类型分组显示敏感信息明细
         const byType = new Map<string, typeof findings>();
         for (const finding of findings) {
           const list = byType.get(finding.type) || [];
@@ -2058,7 +2169,28 @@ scanSecretsCmd
         }
 
         for (const [type, typeFindings] of byType) {
-          console.log(chalk.red.bold(`\n  🔑 ${type} (${typeFindings.length} 处)`));
+          console.log(chalk.red.bold(`  🔑 ${type} (${typeFindings.length} 处)`));
+
+          // 按项目分组（有效/无效/孤立）
+          const validFindings = typeFindings.filter(f => {
+            const match = f.path.match(/\.claude\/projects\/([^/]+)/);
+            if (!match) return false;
+            const projectPath = normalizedToProjectMap.get(match[1]);
+            return projectPath && validProjectsSet.has(projectPath);
+          });
+
+          const invalidFindings = typeFindings.filter(f => {
+            const match = f.path.match(/\.claude\/projects\/([^/]+)/);
+            if (!match) return false;
+            const projectPath = normalizedToProjectMap.get(match[1]);
+            return projectPath && invalidProjectsSet.has(projectPath);
+          });
+
+          const orphanedFindings = typeFindings.filter(f => {
+            const match = f.path.match(/\.claude\/projects\/([^/]+)/);
+            if (!match) return false;
+            return !normalizedToProjectMap.has(match[1]);
+          });
 
           // 按文件路径分组，合并相同的敏感信息
           const byFile = new Map<string, Map<string, { lines: number[]; masked: string; fullMatch: string }>>();
@@ -2090,7 +2222,37 @@ scanSecretsCmd
 
           // 输出合并后的结果
           for (const [relativePath, fileFindings] of byFile) {
-            // 每个文件显示一次路径，使用不同颜色区分路径各部分
+            // 确定文件所属的项目状态
+            const projectsMatch = relativePath.match(/\.claude\/projects\/([^/]+)/);
+            let statusIndicator = chalk.gray('📄');
+            let pathColor: (text: string) => string;
+            let statusLabel: string;
+
+            if (projectsMatch) {
+              const normalizedPath = projectsMatch[1];
+              const projectPath = normalizedToProjectMap.get(normalizedPath);
+              if (projectPath) {
+                if (validProjectsSet.has(projectPath)) {
+                  statusIndicator = chalk.green('✓');
+                  pathColor = chalk.green; // 有效项目用绿色
+                  statusLabel = 'valid';
+                } else {
+                  statusIndicator = chalk.red('✗');
+                  pathColor = chalk.magenta; // 无效项目用洋红色
+                  statusLabel = 'invalid';
+                }
+              } else {
+                statusIndicator = chalk.yellow('⚠');
+                pathColor = chalk.yellow; // 孤立项目用黄色
+                statusLabel = 'orphaned';
+              }
+            } else {
+              // 非项目文件（如 settings.json）
+              pathColor = chalk.cyan;
+              statusLabel = 'other';
+            }
+
+            // 每个文件显示一次路径，根据项目状态使用不同颜色
             const pathParts = relativePath.split('/');
             const coloredPath = pathParts.map((part, index) => {
               if (index === pathParts.length - 1) {
@@ -2100,12 +2262,12 @@ scanSecretsCmd
                 // 隐藏目录用灰色
                 return chalk.gray(part);
               } else {
-                // 普通目录用青色
-                return chalk.cyan(part);
+                // 根据项目状态使用不同颜色
+                return pathColor(part);
               }
             }).join(chalk.gray('/'));
 
-            console.log(`     ${chalk.gray('📄')} ${coloredPath}`);
+            console.log(`     ${statusIndicator} ${coloredPath}`);
 
             if (options.show) {
               // --show 模式：去掉序号，每项信息换行，纵向对齐
@@ -2267,31 +2429,31 @@ ${chalk.bold('常用示例:')}
       // 如果指定了 --delete-sessions，删除选中的会话
         if (options.deleteSessions) {
           console.log();
-          const { selectedSessions } = await inquirer.prompt([{
-            type: 'checkbox',
-            name: 'selectedSessions',
+          const selectedSessions = await checkbox({
             message: '选择要删除的会话（空格选择，回车确认）:',
             choices: projectSessions.map(s => ({
               name: `[${formatRelativeTime(s.timestamp)}] ${truncateText(s.display || '(空)', 40)}`,
               value: s.sessionId,
             })),
             pageSize: 20,
-            instructions: false,
-          }]);
+            theme: {
+              style: {
+                keysHelpTip: () => undefined,
+              },
+            },
+          });
 
           if (selectedSessions.length === 0) {
             console.log(chalk.yellow('未选择任何会话，操作已取消'));
             return;
           }
 
-          const { confirm } = await inquirer.prompt([{
-            type: 'confirm',
-            name: 'confirm',
+          const confirmedDeleteSessions = await confirm({
             message: chalk.red(`确认删除选中的 ${selectedSessions.length} 条会话记录？`),
             default: false,
-          }]);
+          });
 
-          if (!confirm) {
+          if (!confirmedDeleteSessions) {
             console.log(chalk.yellow('操作已取消'));
             return;
           }
