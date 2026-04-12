@@ -2219,11 +2219,6 @@ scanSecretsCmd
         // 显示统计概览
         console.log(chalk.red.bold(`⚠️ 发现 ${findings.length} 处敏感信息:\n`));
 
-        console.log(chalk.bold('  📊 统计概览:'));
-        console.log(`    ${chalk.gray('涉及文件数:')} ${byFile.size}`);
-        console.log(`    ${chalk.gray('敏感信息类型:')} ${byType.size} 种`);
-        console.log();
-
         console.log(chalk.bold('  🔑 按类型分布:'));
         for (const [type, typeFindings] of byType) {
           console.log(`    ${chalk.cyan('•')} ${type}: ${chalk.yellow(String(typeFindings.length))} 处`);
@@ -2304,7 +2299,6 @@ scanSecretsCmd
 
         console.log(chalk.green(`✓ 掩码替换完成`));
         console.log(`  ${chalk.gray('修改文件数:')} ${maskResult.filesModified.length}`);
-        console.log(`  ${chalk.gray('替换次数:')} ${maskResult.totalReplacements}`);
         console.log();
 
         if (maskResult.filesModified.length > 0) {

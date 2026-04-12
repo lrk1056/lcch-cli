@@ -1919,10 +1919,6 @@ scanSecretsCmd
             }
             // 显示统计概览
             console.log(chalk_1.default.red.bold(`⚠️ 发现 ${findings.length} 处敏感信息:\n`));
-            console.log(chalk_1.default.bold('  📊 统计概览:'));
-            console.log(`    ${chalk_1.default.gray('涉及文件数:')} ${byFile.size}`);
-            console.log(`    ${chalk_1.default.gray('敏感信息类型:')} ${byType.size} 种`);
-            console.log();
             console.log(chalk_1.default.bold('  🔑 按类型分布:'));
             for (const [type, typeFindings] of byType) {
                 console.log(`    ${chalk_1.default.cyan('•')} ${type}: ${chalk_1.default.yellow(String(typeFindings.length))} 处`);
@@ -1986,7 +1982,6 @@ scanSecretsCmd
             console.log();
             console.log(chalk_1.default.green(`✓ 掩码替换完成`));
             console.log(`  ${chalk_1.default.gray('修改文件数:')} ${maskResult.filesModified.length}`);
-            console.log(`  ${chalk_1.default.gray('替换次数:')} ${maskResult.totalReplacements}`);
             console.log();
             if (maskResult.filesModified.length > 0) {
                 console.log(chalk_1.default.bold('修改的文件:'));
