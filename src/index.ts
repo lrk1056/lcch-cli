@@ -1968,6 +1968,145 @@ async function restoreProjectBackups(projectDir: string): Promise<void> {
   }
 }
 
+/**
+ * 列出所有掩码备份
+ */
+async function listMaskBackups(): Promise<void> {
+  const projectsDir = path.join(os.homedir(), '.claude', 'projects');
+
+  if (!await fs.pathExists(projectsDir)) {
+    console.log(chalk.yellow('没有找到项目缓存目录'));
+    return;
+  }
+
+  // 读取所有项目目录
+  const projectDirs = await fs.readdir(projectsDir, { withFileTypes: true });
+
+  // 收集备份信息
+  interface BackupInfo {
+    projectName: string;
+    projectPath: string;
+    originalPath: string;
+    backupPath: string;
+    backupTime: Date;
+    size: number;
+  }
+
+  interface ProjectBackupInfo {
+    normalizedPath: string;
+    realPath?: string;
+    backups: BackupInfo[];
+  }
+
+  const projectsWithBackups: ProjectBackupInfo[] = [];
+
+  for (const dir of projectDirs) {
+    if (!dir.isDirectory()) continue;
+
+    const projectPath = path.join(projectsDir, dir.name);
+    const allFiles = await fs.readdir(projectPath, { recursive: true }) as string[];
+
+    const backupInfos: BackupInfo[] = [];
+
+    for (const file of allFiles) {
+      const fullPath = path.join(projectPath, file);
+      const stat = await fs.stat(fullPath).catch(() => null);
+      if (!stat || !stat.isFile()) continue;
+
+      // 匹配备份文件格式: filename.backup.timestamp
+      const backupMatch = file.match(/^(.*)\.backup\.(\d+)$/);
+      if (backupMatch) {
+        const originalName = backupMatch[1];
+        const timestamp = parseInt(backupMatch[2], 10);
+        const originalPath = path.join(projectPath, file.replace(/\.backup\.\d+$/, ''));
+
+        backupInfos.push({
+          projectName: dir.name,
+          projectPath,
+          originalPath: originalPath.replace(projectPath, '.'),
+          backupPath: fullPath,
+          backupTime: new Date(timestamp),
+          size: stat.size,
+        });
+      }
+    }
+
+    if (backupInfos.length > 0) {
+      // 尝试获取真实项目路径
+      const realPath = dir.name.replace(/-/g, '/');
+      const fullRealPath = path.resolve('/', realPath);
+
+      projectsWithBackups.push({
+        normalizedPath: dir.name,
+        realPath: await fs.pathExists(fullRealPath) ? fullRealPath : undefined,
+        backups: backupInfos,
+      });
+    }
+  }
+
+  if (projectsWithBackups.length === 0) {
+    console.log(chalk.green('✓ 没有发现任何备份文件'));
+    return;
+  }
+
+  // 计算统计信息
+  let totalBackups = 0;
+  let totalSize = 0;
+  for (const project of projectsWithBackups) {
+    totalBackups += project.backups.length;
+    for (const backup of project.backups) {
+      totalSize += backup.size;
+    }
+  }
+
+  // 显示总览
+  console.log(chalk.bold('\n📦 掩码备份统计\n'));
+  console.log(`  ${chalk.gray('涉及项目:')} ${projectsWithBackups.length} 个`);
+  console.log(`  ${chalk.gray('备份文件:')} ${totalBackups} 个`);
+  console.log(`  ${chalk.gray('总大小:')} ${formatFileSize(totalSize)}`);
+  console.log();
+
+  // 按项目显示详细信息
+  for (const project of projectsWithBackups.sort((a, b) => a.normalizedPath.localeCompare(b.normalizedPath))) {
+    // 判断项目状态
+    const isValid = project.realPath && await fs.pathExists(project.realPath);
+    const statusIcon = isValid ? chalk.green('✓') : chalk.yellow('⚠');
+    const statusColor = isValid ? chalk.green : chalk.yellow;
+
+    console.log(statusColor(`  ${statusIcon} ${project.normalizedPath}`));
+    console.log(`    ${chalk.gray('备份数:')} ${project.backups.length}`);
+
+    if (project.realPath) {
+      console.log(`    ${chalk.gray('路径:')} ${project.realPath.replace(os.homedir(), '~')}`);
+    }
+
+    // 按原文件分组显示备份
+    const byOriginalFile = new Map<string, BackupInfo[]>();
+    for (const backup of project.backups) {
+      const list = byOriginalFile.get(backup.originalPath) || [];
+      list.push(backup);
+      byOriginalFile.set(backup.originalPath, list);
+    }
+
+    for (const [originalPath, backups] of byOriginalFile) {
+      console.log(`    ${chalk.cyan('•')} ${originalPath}`);
+      for (const backup of backups.sort((a, b) => b.backupTime.getTime() - a.backupTime.getTime())) {
+        const timeStr = backup.backupTime.toLocaleString('zh-CN');
+        const sizeStr = formatFileSize(backup.size);
+        console.log(`      ${chalk.gray('→')} ${chalk.yellow(path.basename(backup.backupPath))} ${chalk.gray(`(${timeStr}, ${sizeStr})`)}`);
+      }
+    }
+    console.log();
+  }
+
+  // 显示恢复提示
+  console.log(chalk.bold('─────────────────────────────────────'));
+  console.log(chalk.gray('恢复命令:'));
+  console.log(`  lcch scan-secrets --mask --restore ${chalk.cyan('<项目目录>')}`);
+  console.log(chalk.bold('─────────────────────────────────────'));
+  console.log();
+}
+
 // ============================================================
 // scan-secrets 子命令 - 扫描缓存中的密钥
 // ============================================================
@@ -1977,6 +2116,7 @@ const scanSecretsCmd = program
   .option('--show', '显示完整密钥（不安全，仅供调试）', false)
   .option('--mask', '扫描项目并交互式掩码敏感信息', false)
   .option('--restore <path>', '恢复指定的备份文件或项目目录（需配合 --mask）', '')
+  .option('--backup', '列出所有掩码备份信息', false)
   .addHelpText('after', `
 ${chalk.bold('说明:')}
   扫描 Claude Code 缓存目录或项目中的敏感信息，包括：
@@ -1997,12 +2137,19 @@ ${chalk.bold('示例:')}
   ${chalk.cyan('lcch scan-secrets --show')}      显示完整密钥
   ${chalk.cyan('lcch scan-secrets --mask')}      扫描项目并交互式掩码敏感信息
   ${chalk.cyan('lcch scan-secrets --mask --restore <项目目录>')} 恢复项目所有备份
+  ${chalk.cyan('lcch scan-secrets --backup')}    列出所有掩码备份
 `);
 
 // lcch cache scan-secrets - 扫描密钥
 scanSecretsCmd
   .action(async (options) => {
     try {
+      // 处理 --backup 模式：列出所有备份
+      if (options.backup) {
+        await listMaskBackups();
+        return;
+      }
+
       // 处理 --mask 模式下的恢复备份
       if (options.mask && options.restore) {
         const restorePath = options.restore;
