@@ -41,6 +41,8 @@ import {
   getPromptCacheStats,
   scanCacheSecrets,
   scanProjectSecrets,
+  scanProjectCacheSecrets,
+  getAllProjectCacheDirs,
   maskProjectSecrets,
 } from './scanner';
 import {
@@ -57,7 +59,17 @@ import {
   ExportResult,
 } from './export';
 import type { ScanResult, ExportOptions, ContentType } from './types';
-import type { SessionHistory, ProjectSecretFinding } from './scanner';
+import type { SessionHistory, ProjectSecretFinding, SecretFinding } from './scanner';
+
+/**
+ * 简单掩码函数 - 保留前4位，其余用 **** 替代
+ */
+function maskSecret(secret: string): string {
+  if (secret.length <= 8) {
+    return secret.substring(0, Math.min(4, secret.length)) + '****';
+  }
+  return secret.substring(0, 4) + '****';
+}
 
 /**
  * 打印项目会话历史（按有效/无效分类）
@@ -1871,31 +1883,72 @@ scanSecretsCmd
         // 恢复单个文件
         await fs.copy(backupPath, originalPath);
         console.log(chalk.green(`✓ 文件已成功恢复: ${originalPath}`));
-        console.log(chalk.gray(`  备份文件: ${backupPath}`));
+
+        // 删除备份文件
+        await fs.remove(backupPath);
+        console.log(chalk.gray(`  备份文件已删除: ${path.basename(backupPath)}`));
         return;
       }
 
       // 处理 --mask 模式
       if (options.mask) {
-        // 获取所有有效项目
+        // 获取配置和项目状态
         const config = await readConfig();
         const result = await scanProjects(config);
 
-        if (result.validProjects.length === 0) {
-          console.log(chalk.yellow('没有发现有效项目'));
+        // 构建项目状态映射
+        const validProjectsSet = new Set(result.validProjects);
+        const invalidProjectsSet = new Set(result.invalidProjects);
+        const allConfigProjects = new Set([...result.validProjects, ...result.invalidProjects]);
+
+        // 构建 normalizedPath -> projectPath 的映射
+        const normalizedToProjectMap = new Map<string, string>();
+        for (const configPath of allConfigProjects) {
+          const configNormalizedPath = configPath.replace(/\//g, '-');
+          normalizedToProjectMap.set(configNormalizedPath, configPath);
+        }
+
+        // 获取所有项目缓存目录
+        const allCacheDirs = await getAllProjectCacheDirs();
+
+        if (allCacheDirs.length === 0) {
+          console.log(chalk.yellow('没有发现项目缓存目录'));
           return;
         }
 
-        // 扫描所有项目，收集包含敏感信息的项目
-        console.log(chalk.bold('\n🔍 正在扫描所有项目中的敏感信息...\n'));
+        // 扫描所有项目缓存，收集包含敏感信息的项目
+        console.log(chalk.bold('\n🔍 正在扫描所有项目缓存中的敏感信息...\n'));
 
-        const projectsWithSecrets: { path: string; findings: ProjectSecretFinding[] }[] = [];
+        // 定义项目状态类型
+        type ProjectStatus = 'valid' | 'invalid' | 'orphaned';
 
-        for (const projectPath of result.validProjects) {
-          const findings = await scanProjectSecrets(projectPath);
+        interface ProjectWithSecrets {
+          normalizedPath: string;
+          realPath?: string;
+          status: ProjectStatus;
+          findings: SecretFinding[];
+        }
+
+        const projectsWithSecrets: ProjectWithSecrets[] = [];
+
+        for (const normalizedPath of allCacheDirs) {
+          const findings = await scanProjectCacheSecrets(normalizedPath);
           if (findings.length > 0) {
+            const realPath = normalizedToProjectMap.get(normalizedPath);
+            let status: ProjectStatus;
+            if (realPath) {
+              if (validProjectsSet.has(realPath)) {
+                status = 'valid';
+              } else {
+                status = 'invalid';
+              }
+            } else {
+              status = 'orphaned';
+            }
             projectsWithSecrets.push({
-              path: projectPath,
+              normalizedPath,
+              realPath,
+              status,
               findings,
             });
           }
@@ -1906,90 +1959,215 @@ scanSecretsCmd
           return;
         }
 
+        // 按状态分组
+        const validProjects = projectsWithSecrets.filter(p => p.status === 'valid');
+        const invalidProjects = projectsWithSecrets.filter(p => p.status === 'invalid');
+        const orphanedProjects = projectsWithSecrets.filter(p => p.status === 'orphaned');
+
         console.log(chalk.yellow(`\n发现 ${projectsWithSecrets.length} 个项目包含敏感信息\n`));
 
-        // 只显示包含敏感信息的项目供选择
-        const { selectedProject } = await inquirer.prompt([{
-          type: 'list',
-          name: 'selectedProject',
-          message: '选择要处理的项目:',
-          choices: projectsWithSecrets.map(p => ({
-            name: `${p.path} ${chalk.gray(`(${p.findings.length} 处敏感信息)`)}`,
-            value: p.path,
-          })),
-          pageSize: 20,
-        }]);
+        // 显示涉及的项目列表（按状态分组）
+        console.log(chalk.bold('📁 涉及项目列表:'));
+
+        // 有效项目
+        if (validProjects.length > 0) {
+          console.log(chalk.green(`\n  ✓ 有效项目 (${validProjects.length} 个):`));
+          for (const project of validProjects.sort((a, b) => (a.realPath || '').localeCompare(b.realPath || ''))) {
+            const shortPath = (project.realPath || '').replace(os.homedir(), '~');
+            console.log(`    ${chalk.green('•')} ${chalk.cyan(shortPath)} ${chalk.gray(`(${project.findings.length} 处)`)}`);
+            console.log(`      ${chalk.gray('~/.claude/projects/' + project.normalizedPath)}`);
+          }
+        }
+
+        // 无效项目
+        if (invalidProjects.length > 0) {
+          console.log(chalk.red(`\n  ✗ 无效项目 (${invalidProjects.length} 个):`));
+          for (const project of invalidProjects.sort((a, b) => (a.realPath || '').localeCompare(b.realPath || ''))) {
+            const shortPath = (project.realPath || '').replace(os.homedir(), '~');
+            console.log(`    ${chalk.red('•')} ${chalk.magenta(shortPath)} ${chalk.gray(`(${project.findings.length} 处)`)}`);
+            console.log(`      ${chalk.gray('~/.claude/projects/' + project.normalizedPath)}`);
+          }
+        }
+
+        // 孤立项目
+        if (orphanedProjects.length > 0) {
+          console.log(chalk.yellow(`\n  ⚠ 孤立项目 (${orphanedProjects.length} 个 - 已删除但数据仍存在):`));
+          for (const project of orphanedProjects.sort((a, b) => a.normalizedPath.localeCompare(b.normalizedPath))) {
+            console.log(`    ${chalk.yellow('•')} ${chalk.yellow(project.normalizedPath)} ${chalk.gray(`(${project.findings.length} 处)`)}`);
+          }
+        }
+
+        console.log();
+
+        // 构建交互选择列表（按状态分组）
+        const choices: { name: string; value: string; short?: string }[] = [];
+
+        // 有效项目组
+        if (validProjects.length > 0) {
+          choices.push({
+            name: chalk.green('━━ 有效项目 ━━'),
+            value: '---valid---',
+            short: '有效项目',
+          });
+          for (const project of validProjects.sort((a, b) => (a.realPath || '').localeCompare(b.realPath || ''))) {
+            const shortPath = (project.realPath || '').replace(os.homedir(), '~');
+            choices.push({
+              name: `${chalk.green(shortPath)} ${chalk.gray(`(${project.findings.length} 处敏感信息)`)}`,
+              value: project.normalizedPath,
+              short: shortPath,
+            });
+          }
+        }
+
+        // 无效项目组
+        if (invalidProjects.length > 0) {
+          choices.push({
+            name: chalk.red('━━ 无效项目 ━━'),
+            value: '---invalid---',
+            short: '无效项目',
+          });
+          for (const project of invalidProjects.sort((a, b) => (a.realPath || '').localeCompare(b.realPath || ''))) {
+            const shortPath = (project.realPath || '').replace(os.homedir(), '~');
+            choices.push({
+              name: `${chalk.magenta(shortPath)} ${chalk.gray(`(${project.findings.length} 处敏感信息)`)}`,
+              value: project.normalizedPath,
+              short: shortPath,
+            });
+          }
+        }
+
+        // 孤立项目组
+        if (orphanedProjects.length > 0) {
+          choices.push({
+            name: chalk.yellow('━━ 孤立项目 ━━'),
+            value: '---orphaned---',
+            short: '孤立项目',
+          });
+          for (const project of orphanedProjects.sort((a, b) => a.normalizedPath.localeCompare(b.normalizedPath))) {
+            choices.push({
+              name: `${chalk.yellow(project.normalizedPath)} ${chalk.gray(`(${project.findings.length} 处敏感信息)`)}`,
+              value: project.normalizedPath,
+              short: project.normalizedPath,
+            });
+          }
+        }
+
+        // 交互选择项目（支持重新选择分隔项）
+        let selectedNormalizedPath: string;
+        while (true) {
+          const result = await inquirer.prompt([{
+            type: 'list',
+            name: 'selectedNormalizedPath',
+            message: '选择要处理的项目:',
+            choices,
+            pageSize: 20,
+          }]);
+          selectedNormalizedPath = result.selectedNormalizedPath;
+
+          // 检查是否选择了分隔项
+          if (!selectedNormalizedPath.startsWith('---')) {
+            break;
+          }
+          // 如果选择了分隔项，显示提示并重新选择
+          console.log(chalk.gray('请选择一个项目，而不是分组标题'));
+        }
 
         // 获取选中项目的扫描结果
-        const selectedProjectData = projectsWithSecrets.find(p => p.path === selectedProject)!;
+        const selectedProjectData = projectsWithSecrets.find(p => p.normalizedPath === selectedNormalizedPath)!;
+        if (!selectedProjectData) {
+          console.log(chalk.red('错误: 无法找到选中的项目数据'));
+          return;
+        }
         const findings = selectedProjectData.findings;
+        const projectDir = path.join(os.homedir(), '.claude', 'projects', selectedNormalizedPath);
 
-        console.log(chalk.bold(`\n🔍 项目: ${selectedProject}\n`));
+        // 显示项目标题
+        console.log();
+        if (selectedProjectData.status === 'valid' && selectedProjectData.realPath) {
+          const shortPath = selectedProjectData.realPath.replace(os.homedir(), '~');
+          console.log(chalk.bold(`\n🔍 项目: ${chalk.green(shortPath)}`));
+          console.log(chalk.gray(`   ~/.claude/projects/${selectedNormalizedPath}`));
+        } else if (selectedProjectData.status === 'invalid' && selectedProjectData.realPath) {
+          const shortPath = selectedProjectData.realPath.replace(os.homedir(), '~');
+          console.log(chalk.bold(`\n🔍 项目: ${chalk.magenta(shortPath)}`));
+          console.log(chalk.gray(`   ~/.claude/projects/${selectedNormalizedPath}`));
+        } else {
+          console.log(chalk.bold(`\n🔍 项目: ${chalk.yellow(selectedNormalizedPath)}`));
+          console.log(chalk.gray(`   ~/.claude/projects/${selectedNormalizedPath}`));
+        }
+        console.log();
 
-        // 按类型和文件分组显示，并准备选择列表
-        console.log(chalk.red.bold(`\n⚠️ 发现 ${findings.length} 处敏感信息:\n`));
-
-        // 为每个发现项生成唯一ID，用于选择
-        type FindingWithId = typeof findings[0] & {
-          id: string;
-          displayPath: string;
-        };
-
-        const findingsWithId: FindingWithId[] = findings.map((f, index) => ({
-          ...f,
-          id: `${index}`,
-          displayPath: f.path.replace(selectedProject, '.'),
-        }));
-
-        const byType = new Map<string, FindingWithId[]>();
-        for (const finding of findingsWithId) {
+        // 按类型统计敏感信息
+        const byType = new Map<string, SecretFinding[]>();
+        for (const finding of findings) {
           const list = byType.get(finding.type) || [];
           list.push(finding);
           byType.set(finding.type, list);
         }
 
-        // 显示扫描结果（带序号便于选择）
-        let globalIndex = 0;
-        for (const [type, typeFindings] of byType) {
-          console.log(chalk.red.bold(`  🔑 ${type} (${typeFindings.length} 处)`));
-
-          // 按文件分组
-          const byFile = new Map<string, FindingWithId[]>();
-          for (const finding of typeFindings) {
-            const list = byFile.get(finding.displayPath) || [];
-            list.push(finding);
-            byFile.set(finding.displayPath, list);
+        // 按文件统计，并收集每文件的敏感信息类型
+        const byFile = new Map<string, Map<string, SecretFinding[]>>();
+        for (const finding of findings) {
+          const relativePath = finding.path.replace(projectDir, '.');
+          if (!byFile.has(relativePath)) {
+            byFile.set(relativePath, new Map());
           }
-
-          for (const [relativePath, fileFindings] of byFile) {
-            // 路径配色：文件名白色加粗，目录青色
-            const pathParts = relativePath.split('/');
-            const coloredPath = pathParts.map((part, index) => {
-              if (index === pathParts.length - 1) {
-                return chalk.white.bold(part);
-              } else {
-                return chalk.cyan(part);
-              }
-            }).join(chalk.gray('/'));
-
-            console.log(`     ${chalk.gray('📄')} ${coloredPath}`);
-            for (const finding of fileFindings) {
-              globalIndex++;
-              console.log(`       ${chalk.gray('├─')} ${chalk.cyan(`[${finding.id}]`)} 行 ${chalk.cyan(finding.line)}: ${chalk.yellow(finding.masked)}`);
-              console.log(`       ${chalk.gray('└─ 替换:')} ${chalk.green(finding.replacement)}`);
-            }
-            console.log();
-          }
+          const typeMap = byFile.get(relativePath)!;
+          const list = typeMap.get(finding.type) || [];
+          list.push(finding);
+          typeMap.set(finding.type, list);
         }
 
-        // 多选：选择要掩码的敏感信息
-        const selectedIds = await checkbox({
-          message: '选择要掩码替换的敏感信息（空格选择，回车确认，a全选）：',
-          choices: findingsWithId.map(f => ({
-            name: `${f.type} - ${f.displayPath}:${f.line} ${f.masked} → ${f.replacement}`,
-            value: f.id,
-            checked: true, // 默认全选
-          })),
+        // 显示统计概览
+        console.log(chalk.red.bold(`⚠️ 发现 ${findings.length} 处敏感信息:\n`));
+
+        console.log(chalk.bold('  📊 统计概览:'));
+        console.log(`    ${chalk.gray('涉及文件数:')} ${byFile.size}`);
+        console.log(`    ${chalk.gray('敏感信息类型:')} ${byType.size} 种`);
+        console.log();
+
+        console.log(chalk.bold('  🔑 按类型分布:'));
+        for (const [type, typeFindings] of byType) {
+          console.log(`    ${chalk.cyan('•')} ${type}: ${chalk.yellow(String(typeFindings.length))} 处`);
+        }
+        console.log();
+
+        // 构建按文件分组的选项
+        interface FileGroup {
+          relativePath: string;
+          typeMap: Map<string, SecretFinding[]>;
+          totalCount: number;
+        }
+
+        const fileGroups: FileGroup[] = [];
+        for (const [relativePath, typeMap] of byFile) {
+          let totalCount = 0;
+          for (const list of typeMap.values()) {
+            totalCount += list.length;
+          }
+          fileGroups.push({ relativePath, typeMap, totalCount });
+        }
+
+        // 按文件路径排序
+        fileGroups.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+
+        // 构建选择项：按文件分组
+        const fileChoices = fileGroups.map((group, index) => {
+          const typeSummary: string[] = [];
+          for (const [type, list] of group.typeMap) {
+            typeSummary.push(`${type} ${list.length}处`);
+          }
+          return {
+            name: `${group.relativePath} ${chalk.gray(`(${typeSummary.join(', ')})`)}`,
+            value: String(index),
+            checked: true,
+          };
+        });
+
+        // 多选：选择要处理的文件
+        const selectedFileIndices = await checkbox({
+          message: '选择要掩码替换的文件（空格选择，回车确认，a全选）：',
+          choices: fileChoices,
           pageSize: 20,
           theme: {
             style: {
@@ -1998,13 +2176,32 @@ scanSecretsCmd
           },
         });
 
-        if (selectedIds.length === 0) {
-          console.log(chalk.yellow('未选择任何敏感信息，操作已取消'));
+        if (selectedFileIndices.length === 0) {
+          console.log(chalk.yellow('未选择任何文件，操作已取消'));
           return;
         }
 
-        // 过滤选中的敏感信息
-        const selectedFindings = findingsWithId.filter(f => selectedIds.includes(f.id));
+        // 收集选中文件中的所有敏感信息
+        const selectedFindings: ProjectSecretFinding[] = [];
+        for (const indexStr of selectedFileIndices) {
+          const index = parseInt(indexStr, 10);
+          const group = fileGroups[index];
+          for (const [type, findings] of group.typeMap) {
+            for (const f of findings) {
+              selectedFindings.push({
+                type: f.type,
+                description: f.description,
+                path: f.path,
+                line: f.line,
+                context: f.context,
+                masked: f.masked,
+                originalSecret: f.originalSecret,
+                fullMatch: f.fullMatch,
+                replacement: maskSecret(f.originalSecret),
+              });
+            }
+          }
+        }
 
         // 二次确认
         console.log();
@@ -2021,13 +2218,13 @@ scanSecretsCmd
         // 执行掩码
         console.log(chalk.bold('\n📝 正在创建备份并替换敏感信息...\n'));
 
-        const maskResult = await maskProjectSecrets(selectedProject, selectedFindings);
+        const maskResult = await maskProjectSecrets(projectDir, selectedFindings);
 
         // 显示结果
         console.log(chalk.green('✓ 备份已创建'));
         console.log(`  ${chalk.gray('备份文件数:')} ${maskResult.backups.length}`);
         for (const backup of maskResult.backups) {
-          const relativeOriginal = backup.originalPath.replace(selectedProject, '.');
+          const relativeOriginal = backup.originalPath.replace(projectDir, '.');
           const backupFilename = path.basename(backup.backupPath);
           console.log(`    ${chalk.cyan(relativeOriginal)} ${chalk.gray('→')} ${chalk.yellow(backupFilename)}`);
         }
@@ -2041,7 +2238,7 @@ scanSecretsCmd
         if (maskResult.filesModified.length > 0) {
           console.log(chalk.bold('修改的文件:'));
           for (const file of maskResult.filesModified) {
-            const relativePath = file.replace(selectedProject, '.');
+            const relativePath = file.replace(projectDir, '.');
             console.log(`  ${chalk.cyan(relativePath)}`);
           }
         }

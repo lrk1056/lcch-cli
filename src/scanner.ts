@@ -1720,7 +1720,50 @@ export interface MaskProjectResult {
 }
 
 /**
- * 扫描项目目录中的敏感信息
+ * 扫描项目缓存目录中的敏感信息（~/.claude/projects/<normalized-path>/）
+ * 使用与 scanCacheSecrets 相同的扫描规则
+ * @param normalizedPath 项目规范化路径（如 "-Users-lrk-project"）
+ * @returns 敏感信息发现列表
+ */
+export async function scanProjectCacheSecrets(normalizedPath: string): Promise<SecretFinding[]> {
+  const claudeDir = path.join(os.homedir(), '.claude');
+  const projectDir = path.join(claudeDir, 'projects', normalizedPath);
+  const findings: SecretFinding[] = [];
+
+  if (!await fs.pathExists(projectDir)) {
+    return findings;
+  }
+
+  // 使用与 scanDirectoryForSecrets 相同的扫描逻辑
+  await scanDirectoryForSecrets(projectDir, findings);
+
+  return findings;
+}
+
+/**
+ * 获取所有项目缓存目录（包括孤立的）
+ * @returns 所有规范化路径列表
+ */
+export async function getAllProjectCacheDirs(): Promise<string[]> {
+  const projectsDir = path.join(os.homedir(), '.claude', 'projects');
+  const dirs: string[] = [];
+
+  if (!await fs.pathExists(projectsDir)) {
+    return dirs;
+  }
+
+  const entries = await fs.readdir(projectsDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      dirs.push(entry.name);
+    }
+  }
+
+  return dirs.sort();
+}
+
+/**
+ * 扫描项目目录中的敏感信息（真实项目目录）
  * 使用与 scanCacheSecrets 相同的扫描规则
  */
 export async function scanProjectSecrets(projectPath: string): Promise<ProjectSecretFinding[]> {

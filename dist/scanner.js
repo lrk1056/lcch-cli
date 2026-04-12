@@ -69,6 +69,8 @@ exports.calculateGlobalStats = calculateGlobalStats;
 exports.getCacheInfo = getCacheInfo;
 exports.getPromptCacheStats = getPromptCacheStats;
 exports.scanCacheSecrets = scanCacheSecrets;
+exports.scanProjectCacheSecrets = scanProjectCacheSecrets;
+exports.getAllProjectCacheDirs = getAllProjectCacheDirs;
 exports.scanProjectSecrets = scanProjectSecrets;
 exports.maskProjectSecrets = maskProjectSecrets;
 const fs = __importStar(require("fs-extra"));
@@ -1406,7 +1408,42 @@ async function scanTextContent(filePath, content, patternDef, findings) {
     }
 }
 /**
- * 扫描项目目录中的敏感信息
+ * 扫描项目缓存目录中的敏感信息（~/.claude/projects/<normalized-path>/）
+ * 使用与 scanCacheSecrets 相同的扫描规则
+ * @param normalizedPath 项目规范化路径（如 "-Users-lrk-project"）
+ * @returns 敏感信息发现列表
+ */
+async function scanProjectCacheSecrets(normalizedPath) {
+    const claudeDir = path.join(os.homedir(), '.claude');
+    const projectDir = path.join(claudeDir, 'projects', normalizedPath);
+    const findings = [];
+    if (!await fs.pathExists(projectDir)) {
+        return findings;
+    }
+    // 使用与 scanDirectoryForSecrets 相同的扫描逻辑
+    await scanDirectoryForSecrets(projectDir, findings);
+    return findings;
+}
+/**
+ * 获取所有项目缓存目录（包括孤立的）
+ * @returns 所有规范化路径列表
+ */
+async function getAllProjectCacheDirs() {
+    const projectsDir = path.join(os.homedir(), '.claude', 'projects');
+    const dirs = [];
+    if (!await fs.pathExists(projectsDir)) {
+        return dirs;
+    }
+    const entries = await fs.readdir(projectsDir, { withFileTypes: true });
+    for (const entry of entries) {
+        if (entry.isDirectory()) {
+            dirs.push(entry.name);
+        }
+    }
+    return dirs.sort();
+}
+/**
+ * 扫描项目目录中的敏感信息（真实项目目录）
  * 使用与 scanCacheSecrets 相同的扫描规则
  */
 async function scanProjectSecrets(projectPath) {

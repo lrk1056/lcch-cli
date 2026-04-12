@@ -288,7 +288,19 @@ export interface MaskProjectResult {
     totalReplacements: number;
 }
 /**
- * 扫描项目目录中的敏感信息
+ * 扫描项目缓存目录中的敏感信息（~/.claude/projects/<normalized-path>/）
+ * 使用与 scanCacheSecrets 相同的扫描规则
+ * @param normalizedPath 项目规范化路径（如 "-Users-lrk-project"）
+ * @returns 敏感信息发现列表
+ */
+export declare function scanProjectCacheSecrets(normalizedPath: string): Promise<SecretFinding[]>;
+/**
+ * 获取所有项目缓存目录（包括孤立的）
+ * @returns 所有规范化路径列表
+ */
+export declare function getAllProjectCacheDirs(): Promise<string[]>;
+/**
+ * 扫描项目目录中的敏感信息（真实项目目录）
  * 使用与 scanCacheSecrets 相同的扫描规则
  */
 export declare function scanProjectSecrets(projectPath: string): Promise<ProjectSecretFinding[]>;
