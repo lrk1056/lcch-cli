@@ -1694,34 +1694,6 @@ scanSecretsCmd
             const invalidProjects = projectsWithSecrets.filter(p => p.status === 'invalid');
             const orphanedProjects = projectsWithSecrets.filter(p => p.status === 'orphaned');
             console.log(chalk_1.default.yellow(`\n发现 ${projectsWithSecrets.length} 个项目包含敏感信息\n`));
-            // 显示涉及的项目列表（按状态分组）
-            console.log(chalk_1.default.bold('📁 涉及项目列表:'));
-            // 有效项目
-            if (validProjects.length > 0) {
-                console.log(chalk_1.default.green(`\n  ✓ 有效项目 (${validProjects.length} 个):`));
-                for (const project of validProjects.sort((a, b) => (a.realPath || '').localeCompare(b.realPath || ''))) {
-                    const shortPath = (project.realPath || '').replace(os.homedir(), '~');
-                    console.log(`    ${chalk_1.default.green('•')} ${chalk_1.default.cyan(shortPath)} ${chalk_1.default.gray(`(${project.findings.length} 处)`)}`);
-                    console.log(`      ${chalk_1.default.gray('~/.claude/projects/' + project.normalizedPath)}`);
-                }
-            }
-            // 无效项目
-            if (invalidProjects.length > 0) {
-                console.log(chalk_1.default.red(`\n  ✗ 无效项目 (${invalidProjects.length} 个):`));
-                for (const project of invalidProjects.sort((a, b) => (a.realPath || '').localeCompare(b.realPath || ''))) {
-                    const shortPath = (project.realPath || '').replace(os.homedir(), '~');
-                    console.log(`    ${chalk_1.default.red('•')} ${chalk_1.default.magenta(shortPath)} ${chalk_1.default.gray(`(${project.findings.length} 处)`)}`);
-                    console.log(`      ${chalk_1.default.gray('~/.claude/projects/' + project.normalizedPath)}`);
-                }
-            }
-            // 孤立项目
-            if (orphanedProjects.length > 0) {
-                console.log(chalk_1.default.yellow(`\n  ⚠ 孤立项目 (${orphanedProjects.length} 个 - 已删除但数据仍存在):`));
-                for (const project of orphanedProjects.sort((a, b) => a.normalizedPath.localeCompare(b.normalizedPath))) {
-                    console.log(`    ${chalk_1.default.yellow('•')} ${chalk_1.default.yellow(project.normalizedPath)} ${chalk_1.default.gray(`(${project.findings.length} 处)`)}`);
-                }
-            }
-            console.log();
             // 构建交互选择列表（按状态分组）
             const choices = [];
             // 有效项目组

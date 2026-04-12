@@ -1966,39 +1966,6 @@ scanSecretsCmd
 
         console.log(chalk.yellow(`\n发现 ${projectsWithSecrets.length} 个项目包含敏感信息\n`));
 
-        // 显示涉及的项目列表（按状态分组）
-        console.log(chalk.bold('📁 涉及项目列表:'));
-
-        // 有效项目
-        if (validProjects.length > 0) {
-          console.log(chalk.green(`\n  ✓ 有效项目 (${validProjects.length} 个):`));
-          for (const project of validProjects.sort((a, b) => (a.realPath || '').localeCompare(b.realPath || ''))) {
-            const shortPath = (project.realPath || '').replace(os.homedir(), '~');
-            console.log(`    ${chalk.green('•')} ${chalk.cyan(shortPath)} ${chalk.gray(`(${project.findings.length} 处)`)}`);
-            console.log(`      ${chalk.gray('~/.claude/projects/' + project.normalizedPath)}`);
-          }
-        }
-
-        // 无效项目
-        if (invalidProjects.length > 0) {
-          console.log(chalk.red(`\n  ✗ 无效项目 (${invalidProjects.length} 个):`));
-          for (const project of invalidProjects.sort((a, b) => (a.realPath || '').localeCompare(b.realPath || ''))) {
-            const shortPath = (project.realPath || '').replace(os.homedir(), '~');
-            console.log(`    ${chalk.red('•')} ${chalk.magenta(shortPath)} ${chalk.gray(`(${project.findings.length} 处)`)}`);
-            console.log(`      ${chalk.gray('~/.claude/projects/' + project.normalizedPath)}`);
-          }
-        }
-
-        // 孤立项目
-        if (orphanedProjects.length > 0) {
-          console.log(chalk.yellow(`\n  ⚠ 孤立项目 (${orphanedProjects.length} 个 - 已删除但数据仍存在):`));
-          for (const project of orphanedProjects.sort((a, b) => a.normalizedPath.localeCompare(b.normalizedPath))) {
-            console.log(`    ${chalk.yellow('•')} ${chalk.yellow(project.normalizedPath)} ${chalk.gray(`(${project.findings.length} 处)`)}`);
-          }
-        }
-
-        console.log();
-
         // 构建交互选择列表（按状态分组）
         const choices: { name: string; value: string; short?: string }[] = [];
 
