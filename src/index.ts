@@ -481,7 +481,7 @@ ${chalk.bold('常用命令:')}
     ${chalk.cyan('lcch scan-secrets')}             扫描缓存中的密钥
     ${chalk.cyan('lcch scan-secrets --show')}      显示完整密钥
     ${chalk.cyan('lcch scan-secrets --mask')}      扫描并掩码项目中的敏感信息
-    ${chalk.cyan('lcch scan-secrets --mask --restore <备份文件>')} 恢复指定备份文件
+    ${chalk.cyan('lcch scan-secrets --mask --restore <项目目录>')} 恢复项目所有备份
 
   ${chalk.bold('配置信息:')}
     ${chalk.cyan('lcch config path')}               显示配置文件路径
@@ -1815,6 +1815,160 @@ cacheCmd
   });
 
 // ============================================================
+// 恢复备份相关函数
+// ============================================================
+
+/**
+ * 恢复单个备份文件
+ */
+async function restoreSingleBackup(backupPath: string): Promise<void> {
+  if (!await fs.pathExists(backupPath)) {
+    console.error(chalk.red(`错误: 备份不存在: ${backupPath}`));
+    process.exit(1);
+  }
+
+  // 从备份文件名推断原文件路径
+  // 备份格式: /path/to/file.json.backup.1234567890
+  const backupMatch = backupPath.match(/^(.+)\.backup\.\d+$/);
+  if (!backupMatch) {
+    console.error(chalk.red(`错误: 无效的备份文件路径格式: ${backupPath}`));
+    console.error(chalk.gray('  备份文件格式应为: <原文件路径>.backup.<时间戳>'));
+    process.exit(1);
+  }
+
+  const originalPath = backupMatch[1];
+
+  const { confirm } = await inquirer.prompt([{
+    type: 'confirm',
+    name: 'confirm',
+    message: chalk.yellow(`确认从 ${path.basename(backupPath)} 恢复文件？原文件将被覆盖。`),
+    default: false,
+  }]);
+
+  if (!confirm) {
+    console.log(chalk.yellow('操作已取消'));
+    return;
+  }
+
+  // 恢复单个文件
+  await fs.copy(backupPath, originalPath);
+  console.log(chalk.green(`✓ 文件已成功恢复: ${originalPath}`));
+
+  // 删除备份文件
+  await fs.remove(backupPath);
+  console.log(chalk.gray(`  备份文件已删除: ${path.basename(backupPath)}`));
+}
+
+/**
+ * 恢复项目下的所有备份文件
+ */
+async function restoreProjectBackups(projectDir: string): Promise<void> {
+  if (!await fs.pathExists(projectDir)) {
+    console.error(chalk.red(`错误: 项目目录不存在: ${projectDir}`));
+    process.exit(1);
+  }
+
+  // 查找项目目录下的所有备份文件
+  const allFiles = await fs.readdir(projectDir, { recursive: true }) as string[];
+  const backupFiles: string[] = [];
+
+  for (const file of allFiles) {
+    const fullPath = path.join(projectDir, file);
+    const stat = await fs.stat(fullPath);
+    if (stat.isFile() && file.match(/\.backup\.\d+$/)) {
+      backupFiles.push(fullPath);
+    }
+  }
+
+  if (backupFiles.length === 0) {
+    console.log(chalk.yellow(`项目目录下没有找到备份文件: ${projectDir}`));
+    return;
+  }
+
+  // 按原文件路径分组备份
+  const backupGroups = new Map<string, string[]>();
+  for (const backupPath of backupFiles) {
+    const match = backupPath.match(/^(.+)\.backup\.\d+$/);
+    if (match) {
+      const originalPath = match[1];
+      const list = backupGroups.get(originalPath) || [];
+      list.push(backupPath);
+      backupGroups.set(originalPath, list);
+    }
+  }
+
+  // 显示找到的备份
+  console.log(chalk.bold(`\n📁 找到 ${backupFiles.length} 个备份文件（涉及 ${backupGroups.size} 个原文件）\n`));
+
+  for (const [originalPath, backups] of backupGroups) {
+    const relativeOriginal = originalPath.replace(projectDir, '.');
+    console.log(`  ${chalk.cyan(relativeOriginal)}:`);
+    for (const backup of backups.sort()) {
+      console.log(`    ${chalk.gray('→')} ${path.basename(backup)}`);
+    }
+  }
+
+  console.log();
+
+  // 确认恢复
+  const { confirm } = await inquirer.prompt([{
+    type: 'confirm',
+    name: 'confirm',
+    message: chalk.yellow(`确认恢复所有 ${backupFiles.length} 个备份文件？原文件将被覆盖。`),
+    default: false,
+  }]);
+
+  if (!confirm) {
+    console.log(chalk.yellow('操作已取消'));
+    return;
+  }
+
+  // 执行恢复
+  console.log(chalk.bold('\n📝 正在恢复备份文件...\n'));
+
+  let restoredCount = 0;
+  let deletedCount = 0;
+  const failedRestores: string[] = [];
+
+  for (const [originalPath, backups] of backupGroups) {
+    // 使用最新的备份（按时间戳排序）
+    const latestBackup = backups.sort().pop()!;
+    const relativeOriginal = originalPath.replace(projectDir, '.');
+
+    try {
+      // 恢复文件
+      await fs.copy(latestBackup, originalPath);
+      console.log(`  ${chalk.green('✓')} ${relativeOriginal} ${chalk.gray(`← ${path.basename(latestBackup)}`)}`);
+      restoredCount++;
+
+      // 删除该原文件的所有备份
+      for (const backup of backups) {
+        await fs.remove(backup);
+        deletedCount++;
+      }
+      // 删除最新备份
+      await fs.remove(latestBackup);
+      deletedCount++;
+    } catch (error) {
+      console.error(`  ${chalk.red('✗')} ${relativeOriginal} - ${(error as Error).message}`);
+      failedRestores.push(relativeOriginal);
+    }
+  }
+
+  console.log();
+  console.log(chalk.green('✓ 恢复完成'));
+  console.log(`  ${chalk.gray('成功恢复:')} ${restoredCount} 个文件`);
+  console.log(`  ${chalk.gray('删除备份:')} ${deletedCount} 个`);
+
+  if (failedRestores.length > 0) {
+    console.log(`  ${chalk.red('失败:')} ${failedRestores.length} 个文件`);
+    for (const failed of failedRestores) {
+      console.log(`    ${chalk.red('•')} ${failed}`);
+    }
+  }
+}
+
+// ============================================================
 // scan-secrets 子命令 - 扫描缓存中的密钥
 // ============================================================
 const scanSecretsCmd = program
@@ -1822,7 +1976,7 @@ const scanSecretsCmd = program
   .description('扫描 Claude Code 缓存或项目中的敏感信息')
   .option('--show', '显示完整密钥（不安全，仅供调试）', false)
   .option('--mask', '扫描项目并交互式掩码敏感信息', false)
-  .option('--restore <backup>', '恢复指定的备份（需配合 --mask）', '')
+  .option('--restore <path>', '恢复指定的备份文件或项目目录（需配合 --mask）', '')
   .addHelpText('after', `
 ${chalk.bold('说明:')}
   扫描 Claude Code 缓存目录或项目中的敏感信息，包括：
@@ -1842,7 +1996,7 @@ ${chalk.bold('示例:')}
   ${chalk.cyan('lcch scan-secrets')}              扫描缓存中的密钥
   ${chalk.cyan('lcch scan-secrets --show')}      显示完整密钥
   ${chalk.cyan('lcch scan-secrets --mask')}      扫描项目并交互式掩码敏感信息
-  ${chalk.cyan('lcch scan-secrets --mask --restore <备份文件>')} 恢复指定备份文件
+  ${chalk.cyan('lcch scan-secrets --mask --restore <项目目录>')} 恢复项目所有备份
 `);
 
 // lcch cache scan-secrets - 扫描密钥
@@ -1851,42 +2005,19 @@ scanSecretsCmd
     try {
       // 处理 --mask 模式下的恢复备份
       if (options.mask && options.restore) {
-        const backupPath = options.restore;
-        if (!await fs.pathExists(backupPath)) {
-          console.error(chalk.red(`错误: 备份不存在: ${backupPath}`));
-          process.exit(1);
+        const restorePath = options.restore;
+
+        // 检查是否是项目目录（包含备份文件）
+        const isProjectDir = await fs.pathExists(path.join(restorePath, '..', '..', '.claude')) ||
+                            restorePath.includes('.claude/projects');
+
+        if (isProjectDir || (await fs.stat(restorePath)).isDirectory()) {
+          // 按项目恢复所有备份
+          await restoreProjectBackups(restorePath);
+        } else {
+          // 恢复单个备份文件（旧方式，保持兼容）
+          await restoreSingleBackup(restorePath);
         }
-
-        // 从备份文件名推断原文件路径
-        // 备份格式: /path/to/file.json.backup.1234567890
-        const backupMatch = backupPath.match(/^(.+)\.backup\.\d+$/);
-        if (!backupMatch) {
-          console.error(chalk.red(`错误: 无效的备份文件路径格式: ${backupPath}`));
-          console.error(chalk.gray('  备份文件格式应为: <原文件路径>.backup.<时间戳>'));
-          process.exit(1);
-        }
-
-        const originalPath = backupMatch[1];
-
-        const { confirm } = await inquirer.prompt([{
-          type: 'confirm',
-          name: 'confirm',
-          message: chalk.yellow(`确认从 ${path.basename(backupPath)} 恢复文件？原文件将被覆盖。`),
-          default: false,
-        }]);
-
-        if (!confirm) {
-          console.log(chalk.yellow('操作已取消'));
-          return;
-        }
-
-        // 恢复单个文件
-        await fs.copy(backupPath, originalPath);
-        console.log(chalk.green(`✓ 文件已成功恢复: ${originalPath}`));
-
-        // 删除备份文件
-        await fs.remove(backupPath);
-        console.log(chalk.gray(`  备份文件已删除: ${path.basename(backupPath)}`));
         return;
       }
 
@@ -2118,44 +2249,19 @@ scanSecretsCmd
         // 按文件路径排序
         fileGroups.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
 
-        // 构建选择项：按文件分组
-        const fileChoices = fileGroups.map((group, index) => {
-          const typeSummary: string[] = [];
-          for (const [type, list] of group.typeMap) {
-            typeSummary.push(`${type} ${list.length}处`);
-          }
-          return {
-            name: `${group.relativePath} ${chalk.gray(`(${typeSummary.join(', ')})`)}`,
-            value: String(index),
-            checked: true,
-          };
-        });
-
-        // 多选：选择要处理的文件
-        const selectedFileIndices = await checkbox({
-          message: '选择要掩码替换的文件（空格选择，回车确认，a全选）：',
-          choices: fileChoices,
-          pageSize: 20,
-          theme: {
-            style: {
-              keysHelpTip: () => undefined,
-            },
-          },
-        });
-
-        if (selectedFileIndices.length === 0) {
-          console.log(chalk.yellow('未选择任何文件，操作已取消'));
-          return;
+        console.log(chalk.bold('  📁 涉及文件列表:'));
+        for (const group of fileGroups) {
+          const typeNames = Array.from(group.typeMap.keys()).join(', ');
+          console.log(`    ${chalk.cyan('•')} ${group.relativePath}: ${chalk.yellow(String(group.totalCount))} 处 ${chalk.gray(`(${typeNames})`)}`);
         }
+        console.log();
 
-        // 收集选中文件中的所有敏感信息
-        const selectedFindings: ProjectSecretFinding[] = [];
-        for (const indexStr of selectedFileIndices) {
-          const index = parseInt(indexStr, 10);
-          const group = fileGroups[index];
-          for (const [type, findings] of group.typeMap) {
-            for (const f of findings) {
-              selectedFindings.push({
+        // 收集所有敏感信息（所有文件）
+        const allFindings: ProjectSecretFinding[] = [];
+        for (const group of fileGroups) {
+          for (const [type, findingsList] of group.typeMap) {
+            for (const f of findingsList) {
+              allFindings.push({
                 type: f.type,
                 description: f.description,
                 path: f.path,
@@ -2171,9 +2277,8 @@ scanSecretsCmd
         }
 
         // 二次确认
-        console.log();
         const confirmedMask = await confirm({
-          message: chalk.red(`确认创建备份并替换选中的 ${selectedFindings.length} 处敏感信息？`),
+          message: chalk.red(`确认创建备份并替换所有 ${allFindings.length} 处敏感信息？`),
           default: false,
         });
 
@@ -2185,7 +2290,7 @@ scanSecretsCmd
         // 执行掩码
         console.log(chalk.bold('\n📝 正在创建备份并替换敏感信息...\n'));
 
-        const maskResult = await maskProjectSecrets(projectDir, selectedFindings);
+        const maskResult = await maskProjectSecrets(projectDir, allFindings);
 
         // 显示结果
         console.log(chalk.green('✓ 备份已创建'));
@@ -2213,10 +2318,8 @@ scanSecretsCmd
         console.log();
         console.log(chalk.bold('─────────────────────────────────────'));
         console.log(chalk.yellow('如需恢复原始文件，请运行以下命令：'));
-        console.log(chalk.gray('  # 恢复单个文件'));
-        console.log(`  lcch scan-secrets --mask --restore ${maskResult.backups[0]?.backupPath || '<备份路径>'}`);
-        console.log(chalk.gray('  # 或者手动复制备份文件：'));
-        console.log(`  cp ${maskResult.backups[0]?.backupPath || '<备份路径>'} ${maskResult.backups[0]?.originalPath || '<原文件路径>'}`);
+        console.log(chalk.gray('  # 恢复项目所有文件'));
+        console.log(`  lcch scan-secrets --mask --restore ${projectDir}`);
         console.log(chalk.bold('─────────────────────────────────────'));
         console.log();
 
