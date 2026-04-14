@@ -200,15 +200,14 @@ async function printProjectResumes(config, result, allowDelete = false, filter =
             resumes.forEach((resume, index) => {
                 const isLast = index === resumes.length - 1;
                 const connector = isLast ? '└── ' : '├── ';
-                const sessionIdStr = chalk_1.default.cyan(`[${resume.sessionId}]`);
-                const createdStr = chalk_1.default.gray(`创建: ${(0, scanner_1.formatRelativeTime)(resume.createdAt.getTime())}`);
-                const lastActivityStr = chalk_1.default.gray(`最后活动: ${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())}`);
-                const messagesStr = chalk_1.default.yellow(`${resume.messageCount} 条消息`);
-                const compactStr = resume.compactCount > 0 ? chalk_1.default.magenta(` (${resume.compactCount} 次压缩)`) : '';
-                const sizeStr = chalk_1.default.gray((0, backup_1.formatFileSize)(resume.fileSize));
-                console.log(`    ${connector}${sessionIdStr}`);
-                console.log(`        ${createdStr} | ${lastActivityStr}`);
-                console.log(`        ${messagesStr}${compactStr} | ${sizeStr}`);
+                // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
+                const createdTime = (0, scanner_1.formatRelativeTime)(resume.createdAt.getTime());
+                const lastActivityTime = (0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime());
+                const timeRange = `${createdTime} → ${lastActivityTime}`;
+                const messagesStr = `${resume.messageCount}条`;
+                const sizeStr = (0, backup_1.formatFileSize)(resume.fileSize);
+                const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
+                console.log(`    ${connector}${chalk_1.default.cyan(`[${resume.sessionId}]`)} ${chalk_1.default.gray(timeRange)} | ${chalk_1.default.yellow(messagesStr)} | ${chalk_1.default.gray(sizeStr)}${chalk_1.default.magenta(compactStr)}`);
                 // 添加到删除选项
                 allResumeChoices.push({
                     name: `${projectPath} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
@@ -235,15 +234,14 @@ async function printProjectResumes(config, result, allowDelete = false, filter =
             resumes.forEach((resume, index) => {
                 const isLast = index === resumes.length - 1;
                 const connector = isLast ? '└── ' : '├── ';
-                const sessionIdStr = chalk_1.default.cyan(`[${resume.sessionId}]`);
-                const createdStr = chalk_1.default.gray(`创建: ${(0, scanner_1.formatRelativeTime)(resume.createdAt.getTime())}`);
-                const lastActivityStr = chalk_1.default.gray(`最后活动: ${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())}`);
-                const messagesStr = chalk_1.default.yellow(`${resume.messageCount} 条消息`);
-                const compactStr = resume.compactCount > 0 ? chalk_1.default.magenta(` (${resume.compactCount} 次压缩)`) : '';
-                const sizeStr = chalk_1.default.gray((0, backup_1.formatFileSize)(resume.fileSize));
-                console.log(`    ${connector}${sessionIdStr}`);
-                console.log(`        ${createdStr} | ${lastActivityStr}`);
-                console.log(`        ${messagesStr}${compactStr} | ${sizeStr}`);
+                // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
+                const createdTime = (0, scanner_1.formatRelativeTime)(resume.createdAt.getTime());
+                const lastActivityTime = (0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime());
+                const timeRange = `${createdTime} → ${lastActivityTime}`;
+                const messagesStr = `${resume.messageCount}条`;
+                const sizeStr = (0, backup_1.formatFileSize)(resume.fileSize);
+                const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
+                console.log(`    ${connector}${chalk_1.default.cyan(`[${resume.sessionId}]`)} ${chalk_1.default.gray(timeRange)} | ${chalk_1.default.yellow(messagesStr)} | ${chalk_1.default.gray(sizeStr)}${chalk_1.default.magenta(compactStr)}`);
                 // 添加到删除选项（默认选中无效项目的 resume）
                 allResumeChoices.push({
                     name: `${chalk_1.default.gray(projectPath)} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
@@ -272,15 +270,14 @@ async function printProjectResumes(config, result, allowDelete = false, filter =
             resumes.forEach((resume, index) => {
                 const isLast = index === resumes.length - 1;
                 const connector = isLast ? '└── ' : '├── ';
-                const sessionIdStr = chalk_1.default.cyan(`[${resume.sessionId}]`);
-                const createdStr = chalk_1.default.gray(`创建: ${(0, scanner_1.formatRelativeTime)(resume.createdAt.getTime())}`);
-                const lastActivityStr = chalk_1.default.gray(`最后活动: ${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())}`);
-                const messagesStr = chalk_1.default.yellow(`${resume.messageCount} 条消息`);
-                const compactStr = resume.compactCount > 0 ? chalk_1.default.magenta(` (${resume.compactCount} 次压缩)`) : '';
-                const sizeStr = chalk_1.default.gray((0, backup_1.formatFileSize)(resume.fileSize));
-                console.log(`    ${connector}${sessionIdStr}`);
-                console.log(`        ${createdStr} | ${lastActivityStr}`);
-                console.log(`        ${messagesStr}${compactStr} | ${sizeStr}`);
+                // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
+                const createdTime = (0, scanner_1.formatRelativeTime)(resume.createdAt.getTime());
+                const lastActivityTime = (0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime());
+                const timeRange = `${createdTime} → ${lastActivityTime}`;
+                const messagesStr = `${resume.messageCount}条`;
+                const sizeStr = (0, backup_1.formatFileSize)(resume.fileSize);
+                const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
+                console.log(`    ${connector}${chalk_1.default.cyan(`[${resume.sessionId}]`)} ${chalk_1.default.gray(timeRange)} | ${chalk_1.default.yellow(messagesStr)} | ${chalk_1.default.gray(sizeStr)}${chalk_1.default.magenta(compactStr)}`);
                 // 添加到删除选项（默认选中孤立 resume）
                 allResumeChoices.push({
                     name: `${chalk_1.default.yellow(displayPath)} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
