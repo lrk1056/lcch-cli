@@ -385,7 +385,13 @@ lcch scan-secrets --show
 - `lcch projects list --tree-verbose` 以树形结构显示，并显示每个项目的花费、Resume数、会话数、MCP数、Skills数、Hooks数、磁盘占用等统计信息
 - `lcch projects list --verbose` 以列表形式显示详细统计信息（按花费排序，按有效/无效分组，完整路径）
 - `lcch projects list --sessions` 分类显示有效项目（✓）、无效项目（✗）和孤立会话（⚠）
-- `lcch projects list --resume` 分类显示所有项目的 resume 历史，支持 `--delete-resumes` 删除选中项
+- `lcch projects list --resume` 分类显示所有项目的 resume 历史，一行显示：会话ID、创建时间→最后活动时间、消息数、磁盘大小、压缩次数
+- `lcch projects list --resume --delete-resumes` 删除 resume 的交互流程：
+  1. 显示项目汇总（有效/无效/孤立项目统计）
+  2. 选择项目阶段：有效/无效项目默认不选中，孤立项目默认全选，按类型颜色区分（✓有效/✗无效/⚠孤立）
+  3. 选择 resume 阶段：显示完整路径、Session ID、最后活动时间、消息数、文件大小，默认全选
+  4. 确认删除：二次确认后执行删除
+- 支持 `--filter valid|invalid|orphaned|all` 过滤项目类型
 - `lcch projects clean` 默认使用交互式选择，支持多选和二次确认
 - `--force` 会跳过所有确认直接删除，请谨慎使用
 - 清理前会自动创建备份，可通过 `lcch backup_config restore` 恢复

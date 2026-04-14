@@ -635,20 +635,22 @@ async function scanResumesInDir(dirPath: string): Promise<ResumeInfo[]> {
     for (const line of lines) {
       try {
         const record = JSON.parse(line);
-        if (record.type === 'message' && record.message) {
-          messageCount++;
-        }
-        if (record.type === 'compact') {
+        messageCount++;
+
+        // 检测 compact_boundary 记录
+        if (record.subtype === 'compact_boundary' || record.type === 'compact_boundary') {
           compactCount++;
         }
+
+        // 获取最后活动时间
         if (record.timestamp) {
-          const timestamp = new Date(record.timestamp);
-          if (timestamp > lastActivity) {
-            lastActivity = timestamp;
+          const recordTime = new Date(record.timestamp);
+          if (recordTime > lastActivity) {
+            lastActivity = recordTime;
           }
         }
       } catch {
-        // 跳过解析错误的行
+        // 忽略解析失败的行
       }
     }
 

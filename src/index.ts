@@ -245,118 +245,121 @@ async function printProjectResumes(
     checked: boolean;
   }> = [];
 
-  // 打印有效项目（有 resume）
-  if ((filter === 'all' || filter === 'valid') && validWithResume.length > 0) {
-    console.log(chalk.green.bold(`\n✓ 有效项目 - 有 resume (${validWithResume.length} 个):\n`));
+  // 详细显示 resume（仅在非删除模式下显示）
+  if (!allowDelete) {
+    // 打印有效项目（有 resume）
+    if ((filter === 'all' || filter === 'valid') && validWithResume.length > 0) {
+      console.log(chalk.green.bold(`\n✓ 有效项目 - 有 resume (${validWithResume.length} 个):\n`));
 
-    for (const { projectPath, resumes } of validWithResume) {
-      console.log(`${chalk.green('✓')} ${chalk.bold(projectPath)} ${chalk.gray(`(${resumes.length} 个 resume)`)}`);
+      for (const { projectPath, resumes } of validWithResume) {
+        console.log(`${chalk.green('✓')} ${chalk.bold(projectPath)} ${chalk.gray(`(${resumes.length} 个 resume)`)}`);
 
-      resumes.forEach((resume, index) => {
-        const isLast = index === resumes.length - 1;
-        const connector = isLast ? '└── ' : '├── ';
-        // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
-        const createdTime = formatRelativeTime(resume.createdAt.getTime());
-        const lastActivityTime = formatRelativeTime(resume.lastActivity.getTime());
-        const timeRange = `${createdTime} → ${lastActivityTime}`;
-        const messagesStr = `${resume.messageCount}条`;
-        const sizeStr = formatFileSize(resume.fileSize);
-        const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
+        resumes.forEach((resume, index) => {
+          const isLast = index === resumes.length - 1;
+          const connector = isLast ? '└── ' : '├── ';
+          // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
+          const createdTime = formatRelativeTime(resume.createdAt.getTime());
+          const lastActivityTime = formatRelativeTime(resume.lastActivity.getTime());
+          const timeRange = `${createdTime} → ${lastActivityTime}`;
+          const messagesStr = `${resume.messageCount}条`;
+          const sizeStr = formatFileSize(resume.fileSize);
+          const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
 
-        console.log(`    ${connector}${chalk.cyan(`[${resume.sessionId}]`)} ${chalk.gray(timeRange)} | ${chalk.yellow(messagesStr)} | ${chalk.gray(sizeStr)}${chalk.magenta(compactStr)}`);
+          console.log(`    ${connector}${chalk.cyan(`[${resume.sessionId}]`)} ${chalk.gray(timeRange)} | ${chalk.yellow(messagesStr)} | ${chalk.gray(sizeStr)}${chalk.magenta(compactStr)}`);
 
-        // 添加到删除选项
-        allResumeChoices.push({
-          name: `${projectPath} - [${resume.sessionId}] (${formatRelativeTime(resume.lastActivity.getTime())})`,
-          value: { projectPath, sessionId: resume.sessionId },
-          checked: false,
+          // 添加到删除选项
+          allResumeChoices.push({
+            name: `${projectPath} - [${resume.sessionId}] (${formatRelativeTime(resume.lastActivity.getTime())})`,
+            value: { projectPath, sessionId: resume.sessionId },
+            checked: false,
+          });
         });
-      });
+        console.log();
+      }
+    }
+
+    // 打印有效项目（无 resume）
+    if ((filter === 'all' || filter === 'valid') && validNoResume.length > 0) {
+      console.log(chalk.green.bold(`\n✓ 有效项目 - 无 resume (${validNoResume.length} 个):\n`));
+
+      for (const { projectPath } of validNoResume) {
+        console.log(`${chalk.green('✓')} ${chalk.bold(projectPath)} ${chalk.gray('(无 resume)')}`);
+      }
       console.log();
     }
-  }
 
-  // 打印有效项目（无 resume）
-  if ((filter === 'all' || filter === 'valid') && validNoResume.length > 0) {
-    console.log(chalk.green.bold(`\n✓ 有效项目 - 无 resume (${validNoResume.length} 个):\n`));
+    // 打印无效项目（有 resume）
+    if ((filter === 'all' || filter === 'invalid') && invalidWithResume.length > 0) {
+      console.log(chalk.red.bold(`\n✗ 无效项目 - 有 resume (${invalidWithResume.length} 个):\n`));
 
-    for (const { projectPath } of validNoResume) {
-      console.log(`${chalk.green('✓')} ${chalk.bold(projectPath)} ${chalk.gray('(无 resume)')}`);
-    }
-    console.log();
-  }
+      for (const { projectPath, resumes } of invalidWithResume) {
+        console.log(`${chalk.red('✗')} ${chalk.gray(chalk.bold(projectPath))} ${chalk.gray(`(${resumes.length} 个 resume)`)}`);
 
-  // 打印无效项目（有 resume）
-  if ((filter === 'all' || filter === 'invalid') && invalidWithResume.length > 0) {
-    console.log(chalk.red.bold(`\n✗ 无效项目 - 有 resume (${invalidWithResume.length} 个):\n`));
+        resumes.forEach((resume, index) => {
+          const isLast = index === resumes.length - 1;
+          const connector = isLast ? '└── ' : '├── ';
+          // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
+          const createdTime = formatRelativeTime(resume.createdAt.getTime());
+          const lastActivityTime = formatRelativeTime(resume.lastActivity.getTime());
+          const timeRange = `${createdTime} → ${lastActivityTime}`;
+          const messagesStr = `${resume.messageCount}条`;
+          const sizeStr = formatFileSize(resume.fileSize);
+          const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
 
-    for (const { projectPath, resumes } of invalidWithResume) {
-      console.log(`${chalk.red('✗')} ${chalk.gray(chalk.bold(projectPath))} ${chalk.gray(`(${resumes.length} 个 resume)`)}`);
+          console.log(`    ${connector}${chalk.cyan(`[${resume.sessionId}]`)} ${chalk.gray(timeRange)} | ${chalk.yellow(messagesStr)} | ${chalk.gray(sizeStr)}${chalk.magenta(compactStr)}`);
 
-      resumes.forEach((resume, index) => {
-        const isLast = index === resumes.length - 1;
-        const connector = isLast ? '└── ' : '├── ';
-        // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
-        const createdTime = formatRelativeTime(resume.createdAt.getTime());
-        const lastActivityTime = formatRelativeTime(resume.lastActivity.getTime());
-        const timeRange = `${createdTime} → ${lastActivityTime}`;
-        const messagesStr = `${resume.messageCount}条`;
-        const sizeStr = formatFileSize(resume.fileSize);
-        const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
-
-        console.log(`    ${connector}${chalk.cyan(`[${resume.sessionId}]`)} ${chalk.gray(timeRange)} | ${chalk.yellow(messagesStr)} | ${chalk.gray(sizeStr)}${chalk.magenta(compactStr)}`);
-
-        // 添加到删除选项（默认选中无效项目的 resume）
-        allResumeChoices.push({
-          name: `${chalk.gray(projectPath)} - [${resume.sessionId}] (${formatRelativeTime(resume.lastActivity.getTime())})`,
-          value: { projectPath, sessionId: resume.sessionId },
-          checked: true,
+          // 添加到删除选项（默认选中无效项目的 resume）
+          allResumeChoices.push({
+            name: `${chalk.gray(projectPath)} - [${resume.sessionId}] (${formatRelativeTime(resume.lastActivity.getTime())})`,
+            value: { projectPath, sessionId: resume.sessionId },
+            checked: true,
+          });
         });
-      });
+        console.log();
+      }
+    }
+
+    // 打印无效项目（无 resume）
+    if ((filter === 'all' || filter === 'invalid') && invalidNoResume.length > 0) {
+      console.log(chalk.red.bold(`\n✗ 无效项目 - 无 resume (${invalidNoResume.length} 个):\n`));
+
+      for (const { projectPath } of invalidNoResume) {
+        console.log(`${chalk.red('✗')} ${chalk.gray(projectPath)} ${chalk.gray('(无 resume)')}`);
+      }
       console.log();
     }
-  }
 
-  // 打印无效项目（无 resume）
-  if ((filter === 'all' || filter === 'invalid') && invalidNoResume.length > 0) {
-    console.log(chalk.red.bold(`\n✗ 无效项目 - 无 resume (${invalidNoResume.length} 个):\n`));
+    // 打印孤立 resume（项目已删除但 resume 文件仍存在）
+    if ((filter === 'all' || filter === 'orphaned') && orphanedResumes.length > 0) {
+      console.log(chalk.yellow.bold(`\n⚠ 孤立 resume (${orphanedResumes.length} 个 - 项目已删除):\n`));
 
-    for (const { projectPath } of invalidNoResume) {
-      console.log(`${chalk.red('✗')} ${chalk.gray(projectPath)} ${chalk.gray('(无 resume)')}`);
-    }
-    console.log();
-  }
+      for (const { normalizedPath, resumes } of orphanedResumes) {
+        // 将 normalized path 转换回原始路径格式用于显示
+        const displayPath = normalizedPath.replace(/^-/, '/').replace(/-/g, '/');
+        console.log(`${chalk.yellow('⚠')} ${chalk.yellow.bold(displayPath)} ${chalk.gray(`(${resumes.length} 个 resume)`)}`);
 
-  // 打印孤立 resume（项目已删除但 resume 文件仍存在）
-  if ((filter === 'all' || filter === 'orphaned') && orphanedResumes.length > 0) {
-    console.log(chalk.yellow.bold(`\n⚠ 孤立 resume (${orphanedResumes.length} 个 - 项目已删除):\n`));
+        resumes.forEach((resume, index) => {
+          const isLast = index === resumes.length - 1;
+          const connector = isLast ? '└── ' : '├── ';
+          // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
+          const createdTime = formatRelativeTime(resume.createdAt.getTime());
+          const lastActivityTime = formatRelativeTime(resume.lastActivity.getTime());
+          const timeRange = `${createdTime} → ${lastActivityTime}`;
+          const messagesStr = `${resume.messageCount}条`;
+          const sizeStr = formatFileSize(resume.fileSize);
+          const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
 
-    for (const { normalizedPath, resumes } of orphanedResumes) {
-      // 将 normalized path 转换回原始路径格式用于显示
-      const displayPath = normalizedPath.replace(/^-/, '/').replace(/-/g, '/');
-      console.log(`${chalk.yellow('⚠')} ${chalk.yellow.bold(displayPath)} ${chalk.gray(`(${resumes.length} 个 resume)`)}`);
+          console.log(`    ${connector}${chalk.cyan(`[${resume.sessionId}]`)} ${chalk.gray(timeRange)} | ${chalk.yellow(messagesStr)} | ${chalk.gray(sizeStr)}${chalk.magenta(compactStr)}`);
 
-      resumes.forEach((resume, index) => {
-        const isLast = index === resumes.length - 1;
-        const connector = isLast ? '└── ' : '├── ';
-        // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
-        const createdTime = formatRelativeTime(resume.createdAt.getTime());
-        const lastActivityTime = formatRelativeTime(resume.lastActivity.getTime());
-        const timeRange = `${createdTime} → ${lastActivityTime}`;
-        const messagesStr = `${resume.messageCount}条`;
-        const sizeStr = formatFileSize(resume.fileSize);
-        const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
-
-        console.log(`    ${connector}${chalk.cyan(`[${resume.sessionId}]`)} ${chalk.gray(timeRange)} | ${chalk.yellow(messagesStr)} | ${chalk.gray(sizeStr)}${chalk.magenta(compactStr)}`);
-
-        // 添加到删除选项（默认选中孤立 resume）
-        allResumeChoices.push({
-          name: `${chalk.yellow(displayPath)} - [${resume.sessionId}] (${formatRelativeTime(resume.lastActivity.getTime())})`,
-          value: { projectPath: normalizedPath, sessionId: resume.sessionId, isOrphaned: true },
-          checked: true,
+          // 添加到删除选项（默认选中孤立 resume）
+          allResumeChoices.push({
+            name: `${chalk.yellow(displayPath)} - [${resume.sessionId}] (${formatRelativeTime(resume.lastActivity.getTime())})`,
+            value: { projectPath: normalizedPath, sessionId: resume.sessionId, isOrphaned: true },
+            checked: true,
+          });
         });
-      });
-      console.log();
+        console.log();
+      }
     }
   }
 
@@ -380,64 +383,188 @@ async function printProjectResumes(
     console.log(`  总计: ${totalResumes + totalOrphanedResumes} 个 resume`);
   }
 
-  // 如果允许删除，提供删除功能（只显示符合过滤条件的选项）
-  if (allowDelete && allResumeChoices.length > 0) {
-    // 根据 filter 筛选可删除的选项
-    const filteredChoices = allResumeChoices.filter(choice => {
-      if (filter === 'all') return true;
-      if (filter === 'valid') return !choice.value.isOrphaned && !choice.checked; // 有效项目的默认不选中
-      if (filter === 'invalid') return !choice.value.isOrphaned && choice.checked; // 无效项目的默认选中
-      if (filter === 'orphaned') return choice.value.isOrphaned;
-      return true;
+  // 如果允许删除，进入删除流程
+  // 注意：在删除模式下，allResumeChoices 可能为空（因为跳过了详细显示），需要单独检查
+  const hasResumesToDelete = validWithResume.length > 0 || invalidWithResume.length > 0 || orphanedResumes.length > 0;
+  if (allowDelete && hasResumesToDelete) {
+    // 按有效/无效/孤立分类显示项目列表（不含 resume 明细）
+  const projectChoices: Array<{
+    name: string;
+    value: { projectPath: string; isValid: boolean; isOrphaned: boolean; resumes: any[] };
+    checked: boolean;
+  }> = [];
+
+  // 有效项目（默认不选中）
+  for (const { projectPath, resumes } of validWithResume) {
+    // 转换为标准化路径格式（与 .claude/projects 目录一致）
+    const normalizedPath = projectPath.replace(/\//g, '-');
+    projectChoices.push({
+      name: `${projectPath} (${resumes.length} 个 resume)`,
+      value: { projectPath: normalizedPath, isValid: true, isOrphaned: false, resumes },
+      checked: false,
     });
+  }
 
-    if (filteredChoices.length === 0) {
-      console.log(chalk.yellow('\n没有符合条件的 resume 可以删除'));
-      return;
-    }
+  // 无效项目（默认不选中，因为路径不存在但可能是误配置）
+  for (const { projectPath, resumes } of invalidWithResume) {
+    // 转换为标准化路径格式
+    const normalizedPath = projectPath.replace(/\//g, '-');
+    projectChoices.push({
+      name: `${projectPath} (${resumes.length} 个 resume)`,
+      value: { projectPath: normalizedPath, isValid: false, isOrphaned: false, resumes },
+      checked: false,
+    });
+  }
 
-    console.log();
-    const selectedResumes = await checkbox({
-      message: '选择要删除的 resume（空格选择，回车确认）:',
-      choices: filteredChoices.map((c: any) => ({ name: c.name, value: c.value, checked: c.checked })),
-      pageSize: 20,
-      theme: {
-        style: {
-          keysHelpTip: () => undefined,
-        },
+  // 孤立项目（默认全选，因为项目已删除，resume 没有意义）
+  for (const { normalizedPath, resumes } of orphanedResumes) {
+    // 使用 .claude/projects 路径格式
+    const displayPath = `~/.claude/projects/${normalizedPath}`;
+    projectChoices.push({
+      name: `${displayPath} (${resumes.length} 个 resume)`,
+      value: { projectPath: normalizedPath, isValid: false, isOrphaned: true, resumes },
+      checked: true,
+    });
+  }
+
+  if (projectChoices.length === 0) {
+    console.log(chalk.yellow('\n没有包含 resume 的项目'));
+    return;
+  }
+
+  // 根据 filter 筛选可选项目
+  const filteredProjectChoices = projectChoices.filter(choice => {
+    if (filter === 'all') return true;
+    if (filter === 'valid') return choice.value.isValid && !choice.value.isOrphaned;
+    if (filter === 'invalid') return !choice.value.isValid && !choice.value.isOrphaned;
+    if (filter === 'orphaned') return choice.value.isOrphaned;
+    return true;
+  });
+
+  // 第一步：选择项目
+  console.log(chalk.bold('\n请选择要删除 resume 的项目：\n'));
+
+  // 根据项目类型生成带颜色的选项名称
+  const getProjectChoiceName = (c: typeof filteredProjectChoices[0]): string => {
+    const statusIcon = c.value.isOrphaned ? '⚠' : c.value.isValid ? '✓' : '✗';
+    const statusColor = c.value.isOrphaned ? chalk.yellow : c.value.isValid ? chalk.green : chalk.red;
+    return `${statusColor(statusIcon)} ${c.name}`;
+  };
+
+  const selectedProjects = await checkbox({
+    message: '选择项目（空格选择，回车确认）:',
+    choices: filteredProjectChoices.map(c => ({
+      name: getProjectChoiceName(c),
+      value: c.value,
+      checked: c.checked,
+    })),
+    pageSize: 15,
+    theme: {
+      style: {
+        keysHelpTip: () => undefined,
       },
-    });
+    },
+  });
 
-    if (selectedResumes.length === 0) {
-      console.log(chalk.yellow('未选择任何 resume，操作已取消'));
-      return;
+  if (selectedProjects.length === 0) {
+    console.log(chalk.yellow('未选择任何项目，操作已取消'));
+    return;
+  }
+
+  // 收集所有选中项目的 resume
+  const allSelectedResumes: Array<{
+    name: string;
+    value: {
+      projectPath: string;
+      sessionId: string;
+      isOrphaned: boolean;
+      lastActivity?: Date;
+      messageCount?: number;
+      fileSize?: number;
+    };
+    checked: boolean;
+  }> = [];
+
+  for (const project of selectedProjects) {
+    for (const resume of project.resumes) {
+      allSelectedResumes.push({
+        name: '', // 动态生成
+        value: {
+          projectPath: project.projectPath,
+          sessionId: resume.sessionId,
+          isOrphaned: project.isOrphaned,
+          lastActivity: resume.lastActivity,
+          messageCount: resume.messageCount,
+          fileSize: resume.fileSize,
+        },
+        checked: true, // 默认全选
+      });
     }
+  }
 
-    const confirmed = await confirm({
-      message: chalk.red(`确认删除选中的 ${selectedResumes.length} 个 resume？`),
-      default: false,
-    });
+  // 第二步：选择要删除的 resume
+  console.log(chalk.bold(`\n已选择 ${selectedProjects.length} 个项目，共 ${allSelectedResumes.length} 个 resume，请选择要删除的：\n`));
 
-    if (!confirmed) {
-      console.log(chalk.yellow('操作已取消'));
-      return;
-    }
+  // 根据 resume 所属项目的类型生成带颜色的选项名称（完整路径 + 详细信息）
+  const getResumeChoiceName = (c: typeof allSelectedResumes[0]): string => {
+    const statusIcon = c.value.isOrphaned ? '⚠' : '✓';
+    const statusColor = c.value.isOrphaned ? chalk.yellow : chalk.green;
+    // 统一使用 .claude/projects 路径格式
+    const displayPath = `~/.claude/projects/${c.value.projectPath}`;
+    // 显示详细信息
+    const timeStr = c.value.lastActivity ? formatRelativeTime(c.value.lastActivity.getTime()) : 'N/A';
+    const msgStr = c.value.messageCount !== undefined ? `${c.value.messageCount}条` : 'N/A';
+    const sizeStr = c.value.fileSize ? formatFileSize(c.value.fileSize) : 'N/A';
+    // 在一行内显示完整信息，不截断
+    return `${statusColor(statusIcon)} ${displayPath} | ${chalk.cyan(c.value.sessionId)} | ${timeStr} | ${msgStr} | ${sizeStr}`;
+  };
 
-    // 按项目分组删除
-    const deleteByProject = new Map<string, Set<string>>();
-    for (const { projectPath, sessionId } of selectedResumes) {
-      const set = deleteByProject.get(projectPath) || new Set<string>();
-      set.add(sessionId);
-      deleteByProject.set(projectPath, set);
-    }
+  const selectedResumes = await checkbox({
+    message: '选择要删除的 resume（空格选择，回车确认，全选请按 a）:',
+    choices: allSelectedResumes.map(c => ({
+      name: getResumeChoiceName(c),
+      value: c.value,
+      checked: c.checked,
+    })),
+    pageSize: 15,
+    theme: {
+      style: {
+        keysHelpTip: () => undefined,
+      },
+    },
+  });
 
-    let totalDeleted = 0;
-    for (const [projectPath, sessionIds] of deleteByProject) {
-      const deleted = await deleteProjectResumes(projectPath, sessionIds);
-      totalDeleted += deleted;
-    }
+  if (selectedResumes.length === 0) {
+    console.log(chalk.yellow('未选择任何 resume，操作已取消'));
+    return;
+  }
 
-    console.log(chalk.green(`✓ 成功删除 ${totalDeleted} 个 resume！`));
+  // 第三步：确认删除
+  const confirmed = await confirm({
+    message: chalk.red(`确认删除选中的 ${selectedResumes.length} 个 resume？`),
+    default: false,
+  });
+
+  if (!confirmed) {
+    console.log(chalk.yellow('操作已取消'));
+    return;
+  }
+
+  // 执行删除
+  const deleteByProject = new Map<string, Set<string>>();
+  for (const { projectPath, sessionId } of selectedResumes) {
+    const set = deleteByProject.get(projectPath) || new Set<string>();
+    set.add(sessionId);
+    deleteByProject.set(projectPath, set);
+  }
+
+  let totalDeleted = 0;
+  for (const [projectPath, sessionIds] of deleteByProject) {
+    const deleted = await deleteProjectResumes(projectPath, sessionIds);
+    totalDeleted += deleted;
+  }
+
+  console.log(chalk.green(`\n✓ 成功删除 ${totalDeleted} 个 resume！`));
   }
 }
 
