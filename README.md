@@ -582,5 +582,101 @@ lcch scan-secrets --backup
 - 自动排除示例值（xxx、placeholder、eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 等）
 - 支持格式：.json, .jsonc, .jsonl, .env, .yaml, .yml, .toml, .txt, .md, .ts, .js, .sh
 
+## 场景六：查看配置统计与缓存
+
+想全局了解自己的 Claude Code 使用情况。
+
+### 查看使用统计
+
+```bash
+lcch config stats
+```
+
+输出示例：
+
+```
+📊 Claude Code 使用统计
+
+📁 项目
+  总数: 12 个 | 有效: 8 个 | 无效: 4 个 | MCP 服务器: 5 个
+
+💬 会话
+  历史会话: 156 个 | Resume 会话: 23 个
+  有效项目: 89 个 | 无效项目: 45 个 | 孤立会话: 22 个
+
+💰 费用
+  总花费: $89.50 | 平均每项目: $7.46
+
+🔢 Token
+  输入: 1.2M | 输出: 450K
+  缓存创建: 320K | 缓存读取: 890K
+
+🛠️ 工具使用 (Top 10)
+  Read: 1,234 次 | Edit: 892 次 | Bash: 567 次
+  Glob: 445 次 | grep: 323 次 | ...
+  ...
+
+✨ Skill 使用 (Top 10)
+  mcp: 234 次 | web-fetch: 189 次 | ...
+
+🔗 GitHub
+  关联仓库: 15 个
+
+⏱️ 时间
+  使用天数: 45 天 | 首次: 2024-12-01 | 最后: 2025-01-16
+
+👤 用户
+  ID: user_abc123 | 安装方式: npm
+
+🥚 AI 伴侣
+  名字: Claude | 性格: helpful | 孵化: 2025-01-01
+```
+
+### 查看配置路径
+
+```bash
+lcch config path
+```
+
+输出：
+
+```
+📍 配置文件位置
+
+Claude 主配置: /Users/lrk/.claude.json
+全局设置: /Users/lrk/.claude/settings.json
+```
+
+### 查看缓存信息
+
+```bash
+lcch cache
+```
+
+输出示例：
+
+```
+💾 Claude Code 缓存信息
+
+缓存目录:
+  📁 stats-cache    ~/.claude/stats-cache.json    (更新于 2025-01-16 12:00)
+  📁 file-history   ~/.claude/file-history/       (156 文件, 45MB)
+  📁 paste-cache    ~/.claude/paste-cache/        (23 文件, 1.2MB)
+  📁 shell-snapshots ~/.claude/shell-snapshots/   (12 文件, 2.3MB)
+  📁 cache          ~/.claude/cache/               (8 文件, 340KB)
+  📁 session-env    ~/.claude/session-env/        (67 文件, 5.6MB)
+
+API Prompt 缓存统计:
+  缓存读取: 890K tokens | 缓存创建: 320K tokens
+  缓存命中率: 68.5%
+```
+
+JSON 格式输出：
+
+```bash
+lcch cache --json
+```
+
+
 
 
