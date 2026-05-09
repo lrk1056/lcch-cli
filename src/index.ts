@@ -58,7 +58,7 @@ import {
   getDefaultOutputDir,
   ExportResult,
 } from './export';
-import type { ScanResult, ExportOptions, ContentType } from './types';
+import type { ScanResult, ExportOptions, ContentType, BackupTarget } from './types';
 import type { SessionHistory, ProjectSecretFinding, SecretFinding } from './scanner';
 
 /**
@@ -825,7 +825,7 @@ projectsCmd
       }
 
       // 创建备份
-      const backupPath = await createBackup();
+      const backupPath = await createBackup('config');
       console.log(chalk.green(`\n✓ 已创建备份: ${path.basename(backupPath)}`));
       console.log(chalk.gray(`  恢复命令: lcch backup_config restore ${path.basename(backupPath)}`));
 
@@ -1161,22 +1161,50 @@ backupCmd
     }
   });
 
-// lcch backup_config create - 手动创建备份
+// lcch backup_config create - 创建备份
 backupCmd
   .command('create')
   .description('手动创建配置备份')
-  .action(async () => {
+  .option('--target <target>', '指定备份目标 (config|settings)')
+  .action(async (options) => {
     try {
-      const spinner = createSpinner('正在创建备份...');
-      spinner.start();
+      let targets: BackupTarget[] = [];
 
-      const backupPath = await createBackup();
+      if (options.target) {
+        if (options.target !== 'config' && options.target !== 'settings') {
+          console.error(chalk.red('错误: --target 必须是 config 或 settings'));
+          process.exit(1);
+        }
+        targets = [options.target];
+      } else {
+        // 交互式多选
+        const { selectedTargets } = await inquirer.prompt([{
+          type: 'checkbox',
+          name: 'selectedTargets',
+          message: '选择要备份的文件（空格选择，回车确认）:',
+          choices: [
+            { name: '~/.claude.json', value: 'config', checked: true },
+            { name: '~/.claude/settings.json', value: 'settings', checked: true },
+          ],
+        }]);
 
-      spinner.stop();
+        if (selectedTargets.length === 0) {
+          console.log(chalk.yellow('未选择任何文件，操作已取消'));
+          return;
+        }
+        targets = selectedTargets;
+      }
 
-      console.log(chalk.green(`✓ 备份已创建: ${path.basename(backupPath)}`));
-      console.log(chalk.gray(`  完整路径: ${backupPath}`));
+      for (const target of targets) {
+        const label = target === 'config' ? '.claude.json' : 'settings.json';
+        const spinner = createSpinner(`正在备份 ${label}...`);
+        spinner.start();
 
+        const backupPath = await createBackup(target);
+
+        spinner.stop();
+        console.log(chalk.green(`✓ 备份已创建: ${path.basename(backupPath)}`));
+      }
     } catch (error) {
       console.error(chalk.red(`错误: ${(error as Error).message}`));
       process.exit(1);
