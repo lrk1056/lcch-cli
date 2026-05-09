@@ -1248,8 +1248,16 @@ backupCmd
         if (path.isAbsolute(file)) {
           backupPath = file;
         } else {
-          // 如果在 .lcch/backups 目录中，直接引用
-          const backupDir = path.join(os.homedir(), '.lcch', 'backups');
+          // 通过文件名前缀推断目录
+          let backupDir: string;
+          if (file.startsWith('.claude.json.')) {
+            backupDir = path.join(os.homedir(), '.lcch', 'backups', 'config');
+          } else if (file.startsWith('settings.json.')) {
+            backupDir = path.join(os.homedir(), '.lcch', 'backups', 'settings');
+          } else {
+            console.error(chalk.red('错误: 无法识别的备份文件名'));
+            process.exit(1);
+          }
           backupPath = path.join(backupDir, file);
         }
       } else {
@@ -1266,7 +1274,7 @@ backupCmd
           name: 'selectedBackup',
           message: '选择要恢复的备份:',
           choices: backups.map(b => ({
-            name: `${b.filename} (${formatDate(b.createdAt)}, ${formatFileSize(b.size)})`,
+            name: `${b.filename} (${b.target === 'config' ? '主配置' : 'Settings'}, ${formatDate(b.createdAt)}, ${formatFileSize(b.size)})`,
             value: b.path,
           })),
         }]);
@@ -1280,22 +1288,25 @@ backupCmd
       }
 
       if (!options.force) {
-        const { confirm } = await inquirer.prompt([{
+        const { confirmRestore } = await inquirer.prompt([{
           type: 'confirm',
-          name: 'confirm',
+          name: 'confirmRestore',
           message: chalk.yellow(`确认从 ${path.basename(backupPath)} 恢复配置？`),
           default: false,
         }]);
 
-        if (!confirm) {
+        if (!confirmRestore) {
           console.log(chalk.yellow('操作已取消'));
           return;
         }
       }
 
       await restoreBackup(backupPath);
-      console.log(chalk.green(`✓ 配置已成功恢复！`));
-      console.log(chalk.gray(`  提示: 如需恢复，可使用 lcch backup_config restore`));
+
+      const filename = path.basename(backupPath);
+      const targetLabel = filename.startsWith('.claude.json.') ? '.claude.json' : 'settings.json';
+      console.log(chalk.green(`✓ ${targetLabel} 配置已成功恢复！`));
+      console.log(chalk.gray(`  恢复前已创建自动备份（覆盖旧备份）`));
 
     } catch (error) {
       console.error(chalk.red(`错误: ${(error as Error).message}`));
