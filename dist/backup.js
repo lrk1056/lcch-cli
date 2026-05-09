@@ -36,6 +36,8 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.getConfigSourcePath = getConfigSourcePath;
+exports.getBackupTargetFromFilename = getBackupTargetFromFilename;
 exports.createBackup = createBackup;
 exports.listBackups = listBackups;
 exports.restoreBackup = restoreBackup;
@@ -45,99 +47,89 @@ const fs = __importStar(require("fs-extra"));
 const path = __importStar(require("path"));
 const os = __importStar(require("os"));
 const scanner_1 = require("./scanner");
-/**
- * 获取 LCCH 配置目录
- */
 function getLcchDir() {
     return path.join(os.homedir(), '.lcch');
 }
-/**
- * 获取备份目录
- */
-function getBackupDir() {
-    return path.join(getLcchDir(), 'backups');
+function getBackupDir(target) {
+    const subDir = target === 'config' ? 'config' : 'settings';
+    return path.join(getLcchDir(), 'backups', subDir);
 }
-/**
- * 确保备份目录存在
- */
-async function ensureBackupDir() {
-    const backupDir = getBackupDir();
-    await fs.ensureDir(backupDir);
+function getConfigSourcePath(target) {
+    if (target === 'config') {
+        return (0, scanner_1.getConfigPath)();
+    }
+    return path.join(os.homedir(), '.claude', 'settings.json');
 }
-/**
- * 生成备份文件名
- */
-function generateBackupFilename() {
+function getBackupTargetFromFilename(filename) {
+    if (filename.startsWith('.claude.json.'))
+        return 'config';
+    if (filename.startsWith('settings.json.'))
+        return 'settings';
+    throw new Error(`无法从文件名推断备份类型: ${filename}`);
+}
+function generateBackupFilename(target) {
     const timestamp = Date.now();
-    return `claude_config_backup.${timestamp}`;
+    if (target === 'config') {
+        return `.claude.json.backup.${timestamp}`;
+    }
+    return `settings.json.backup.${timestamp}`;
 }
-/**
- * 创建备份
- */
-async function createBackup() {
-    const configPath = (0, scanner_1.getConfigPath)();
-    await ensureBackupDir();
-    const backupDir = getBackupDir();
-    const backupFilename = generateBackupFilename();
+async function createBackup(target) {
+    const sourcePath = getConfigSourcePath(target);
+    const backupDir = getBackupDir(target);
+    await fs.ensureDir(backupDir);
+    const backupFilename = generateBackupFilename(target);
     const backupPath = path.join(backupDir, backupFilename);
-    await fs.copy(configPath, backupPath);
+    await fs.copy(sourcePath, backupPath);
     return backupPath;
 }
-/**
- * 列出所有备份
- */
 async function listBackups() {
-    const backupDir = getBackupDir();
-    if (!await fs.pathExists(backupDir)) {
-        return [];
-    }
-    const files = await fs.readdir(backupDir);
-    const backups = [];
-    for (const filename of files) {
-        // 匹配备份文件名格式
-        if (filename.startsWith('claude_config_backup.') || filename.startsWith('claude_config_backup_auto_before_restore.')) {
-            const backupPath = path.join(backupDir, filename);
-            const stats = await fs.stat(backupPath);
-            backups.push({
-                filename,
-                path: backupPath,
-                createdAt: stats.mtime,
-                size: stats.size,
-            });
+    const allBackups = [];
+    const targets = ['config', 'settings'];
+    for (const target of targets) {
+        const backupDir = getBackupDir(target);
+        if (!await fs.pathExists(backupDir)) {
+            continue;
+        }
+        const files = await fs.readdir(backupDir);
+        for (const filename of files) {
+            if (filename.startsWith('.claude.json.backup') ||
+                filename.startsWith('settings.json.backup')) {
+                const backupPath = path.join(backupDir, filename);
+                const stats = await fs.stat(backupPath);
+                allBackups.push({
+                    filename,
+                    path: backupPath,
+                    createdAt: stats.mtime,
+                    size: stats.size,
+                    target,
+                });
+            }
         }
     }
-    // 按创建时间排序（最新的在前）
-    return backups.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return allBackups.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
-/**
- * 恢复备份
- */
 async function restoreBackup(backupPath) {
     if (!await fs.pathExists(backupPath)) {
         throw new Error(`备份文件不存在: ${backupPath}`);
     }
-    const configPath = (0, scanner_1.getConfigPath)();
-    await ensureBackupDir();
-    // 先创建当前配置的备份（以防万一）
-    const backupDir = getBackupDir();
-    const autoBackupFilename = `claude_config_backup_auto_before_restore.${Date.now()}`;
+    const filename = path.basename(backupPath);
+    const target = getBackupTargetFromFilename(filename);
+    const sourcePath = getConfigSourcePath(target);
+    const backupDir = getBackupDir(target);
+    const autoBackupFilename = target === 'config'
+        ? '.claude.json.backup_auto_before_restore'
+        : 'settings.json.backup_auto_before_restore';
     const autoBackupPath = path.join(backupDir, autoBackupFilename);
-    await fs.copy(configPath, autoBackupPath);
-    // 恢复备份
-    await fs.copy(backupPath, configPath);
+    await fs.copy(sourcePath, autoBackupPath);
+    await fs.copy(backupPath, sourcePath);
 }
-/**
- * 删除备份
- */
 async function deleteBackup(backupPath) {
     if (!await fs.pathExists(backupPath)) {
         throw new Error(`备份文件不存在: ${backupPath}`);
     }
     await fs.remove(backupPath);
 }
-/**
- * 格式化文件大小
- */
 function formatFileSize(bytes) {
     const units = ['B', 'KB', 'MB', 'GB'];
     let size = bytes;

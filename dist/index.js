@@ -192,100 +192,103 @@ async function printProjectResumes(config, result, allowDelete = false, filter =
     const invalidWithResume = invalidProjects.filter(p => p.resumes.length > 0);
     const invalidNoResume = invalidProjects.filter(p => p.resumes.length === 0);
     const allResumeChoices = [];
-    // 打印有效项目（有 resume）
-    if ((filter === 'all' || filter === 'valid') && validWithResume.length > 0) {
-        console.log(chalk_1.default.green.bold(`\n✓ 有效项目 - 有 resume (${validWithResume.length} 个):\n`));
-        for (const { projectPath, resumes } of validWithResume) {
-            console.log(`${chalk_1.default.green('✓')} ${chalk_1.default.bold(projectPath)} ${chalk_1.default.gray(`(${resumes.length} 个 resume)`)}`);
-            resumes.forEach((resume, index) => {
-                const isLast = index === resumes.length - 1;
-                const connector = isLast ? '└── ' : '├── ';
-                // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
-                const createdTime = (0, scanner_1.formatRelativeTime)(resume.createdAt.getTime());
-                const lastActivityTime = (0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime());
-                const timeRange = `${createdTime} → ${lastActivityTime}`;
-                const messagesStr = `${resume.messageCount}条`;
-                const sizeStr = (0, backup_1.formatFileSize)(resume.fileSize);
-                const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
-                console.log(`    ${connector}${chalk_1.default.cyan(`[${resume.sessionId}]`)} ${chalk_1.default.gray(timeRange)} | ${chalk_1.default.yellow(messagesStr)} | ${chalk_1.default.gray(sizeStr)}${chalk_1.default.magenta(compactStr)}`);
-                // 添加到删除选项
-                allResumeChoices.push({
-                    name: `${projectPath} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
-                    value: { projectPath, sessionId: resume.sessionId },
-                    checked: false,
+    // 详细显示 resume（仅在非删除模式下显示）
+    if (!allowDelete) {
+        // 打印有效项目（有 resume）
+        if ((filter === 'all' || filter === 'valid') && validWithResume.length > 0) {
+            console.log(chalk_1.default.green.bold(`\n✓ 有效项目 - 有 resume (${validWithResume.length} 个):\n`));
+            for (const { projectPath, resumes } of validWithResume) {
+                console.log(`${chalk_1.default.green('✓')} ${chalk_1.default.bold(projectPath)} ${chalk_1.default.gray(`(${resumes.length} 个 resume)`)}`);
+                resumes.forEach((resume, index) => {
+                    const isLast = index === resumes.length - 1;
+                    const connector = isLast ? '└── ' : '├── ';
+                    // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
+                    const createdTime = (0, scanner_1.formatRelativeTime)(resume.createdAt.getTime());
+                    const lastActivityTime = (0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime());
+                    const timeRange = `${createdTime} → ${lastActivityTime}`;
+                    const messagesStr = `${resume.messageCount}条`;
+                    const sizeStr = (0, backup_1.formatFileSize)(resume.fileSize);
+                    const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
+                    console.log(`    ${connector}${chalk_1.default.cyan(`[${resume.sessionId}]`)} ${chalk_1.default.gray(timeRange)} | ${chalk_1.default.yellow(messagesStr)} | ${chalk_1.default.gray(sizeStr)}${chalk_1.default.magenta(compactStr)}`);
+                    // 添加到删除选项
+                    allResumeChoices.push({
+                        name: `${projectPath} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
+                        value: { projectPath, sessionId: resume.sessionId },
+                        checked: false,
+                    });
                 });
-            });
+                console.log();
+            }
+        }
+        // 打印有效项目（无 resume）
+        if ((filter === 'all' || filter === 'valid') && validNoResume.length > 0) {
+            console.log(chalk_1.default.green.bold(`\n✓ 有效项目 - 无 resume (${validNoResume.length} 个):\n`));
+            for (const { projectPath } of validNoResume) {
+                console.log(`${chalk_1.default.green('✓')} ${chalk_1.default.bold(projectPath)} ${chalk_1.default.gray('(无 resume)')}`);
+            }
             console.log();
         }
-    }
-    // 打印有效项目（无 resume）
-    if ((filter === 'all' || filter === 'valid') && validNoResume.length > 0) {
-        console.log(chalk_1.default.green.bold(`\n✓ 有效项目 - 无 resume (${validNoResume.length} 个):\n`));
-        for (const { projectPath } of validNoResume) {
-            console.log(`${chalk_1.default.green('✓')} ${chalk_1.default.bold(projectPath)} ${chalk_1.default.gray('(无 resume)')}`);
-        }
-        console.log();
-    }
-    // 打印无效项目（有 resume）
-    if ((filter === 'all' || filter === 'invalid') && invalidWithResume.length > 0) {
-        console.log(chalk_1.default.red.bold(`\n✗ 无效项目 - 有 resume (${invalidWithResume.length} 个):\n`));
-        for (const { projectPath, resumes } of invalidWithResume) {
-            console.log(`${chalk_1.default.red('✗')} ${chalk_1.default.gray(chalk_1.default.bold(projectPath))} ${chalk_1.default.gray(`(${resumes.length} 个 resume)`)}`);
-            resumes.forEach((resume, index) => {
-                const isLast = index === resumes.length - 1;
-                const connector = isLast ? '└── ' : '├── ';
-                // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
-                const createdTime = (0, scanner_1.formatRelativeTime)(resume.createdAt.getTime());
-                const lastActivityTime = (0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime());
-                const timeRange = `${createdTime} → ${lastActivityTime}`;
-                const messagesStr = `${resume.messageCount}条`;
-                const sizeStr = (0, backup_1.formatFileSize)(resume.fileSize);
-                const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
-                console.log(`    ${connector}${chalk_1.default.cyan(`[${resume.sessionId}]`)} ${chalk_1.default.gray(timeRange)} | ${chalk_1.default.yellow(messagesStr)} | ${chalk_1.default.gray(sizeStr)}${chalk_1.default.magenta(compactStr)}`);
-                // 添加到删除选项（默认选中无效项目的 resume）
-                allResumeChoices.push({
-                    name: `${chalk_1.default.gray(projectPath)} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
-                    value: { projectPath, sessionId: resume.sessionId },
-                    checked: true,
+        // 打印无效项目（有 resume）
+        if ((filter === 'all' || filter === 'invalid') && invalidWithResume.length > 0) {
+            console.log(chalk_1.default.red.bold(`\n✗ 无效项目 - 有 resume (${invalidWithResume.length} 个):\n`));
+            for (const { projectPath, resumes } of invalidWithResume) {
+                console.log(`${chalk_1.default.red('✗')} ${chalk_1.default.gray(chalk_1.default.bold(projectPath))} ${chalk_1.default.gray(`(${resumes.length} 个 resume)`)}`);
+                resumes.forEach((resume, index) => {
+                    const isLast = index === resumes.length - 1;
+                    const connector = isLast ? '└── ' : '├── ';
+                    // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
+                    const createdTime = (0, scanner_1.formatRelativeTime)(resume.createdAt.getTime());
+                    const lastActivityTime = (0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime());
+                    const timeRange = `${createdTime} → ${lastActivityTime}`;
+                    const messagesStr = `${resume.messageCount}条`;
+                    const sizeStr = (0, backup_1.formatFileSize)(resume.fileSize);
+                    const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
+                    console.log(`    ${connector}${chalk_1.default.cyan(`[${resume.sessionId}]`)} ${chalk_1.default.gray(timeRange)} | ${chalk_1.default.yellow(messagesStr)} | ${chalk_1.default.gray(sizeStr)}${chalk_1.default.magenta(compactStr)}`);
+                    // 添加到删除选项（默认选中无效项目的 resume）
+                    allResumeChoices.push({
+                        name: `${chalk_1.default.gray(projectPath)} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
+                        value: { projectPath, sessionId: resume.sessionId },
+                        checked: true,
+                    });
                 });
-            });
+                console.log();
+            }
+        }
+        // 打印无效项目（无 resume）
+        if ((filter === 'all' || filter === 'invalid') && invalidNoResume.length > 0) {
+            console.log(chalk_1.default.red.bold(`\n✗ 无效项目 - 无 resume (${invalidNoResume.length} 个):\n`));
+            for (const { projectPath } of invalidNoResume) {
+                console.log(`${chalk_1.default.red('✗')} ${chalk_1.default.gray(projectPath)} ${chalk_1.default.gray('(无 resume)')}`);
+            }
             console.log();
         }
-    }
-    // 打印无效项目（无 resume）
-    if ((filter === 'all' || filter === 'invalid') && invalidNoResume.length > 0) {
-        console.log(chalk_1.default.red.bold(`\n✗ 无效项目 - 无 resume (${invalidNoResume.length} 个):\n`));
-        for (const { projectPath } of invalidNoResume) {
-            console.log(`${chalk_1.default.red('✗')} ${chalk_1.default.gray(projectPath)} ${chalk_1.default.gray('(无 resume)')}`);
-        }
-        console.log();
-    }
-    // 打印孤立 resume（项目已删除但 resume 文件仍存在）
-    if ((filter === 'all' || filter === 'orphaned') && orphanedResumes.length > 0) {
-        console.log(chalk_1.default.yellow.bold(`\n⚠ 孤立 resume (${orphanedResumes.length} 个 - 项目已删除):\n`));
-        for (const { normalizedPath, resumes } of orphanedResumes) {
-            // 将 normalized path 转换回原始路径格式用于显示
-            const displayPath = normalizedPath.replace(/^-/, '/').replace(/-/g, '/');
-            console.log(`${chalk_1.default.yellow('⚠')} ${chalk_1.default.yellow.bold(displayPath)} ${chalk_1.default.gray(`(${resumes.length} 个 resume)`)}`);
-            resumes.forEach((resume, index) => {
-                const isLast = index === resumes.length - 1;
-                const connector = isLast ? '└── ' : '├── ';
-                // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
-                const createdTime = (0, scanner_1.formatRelativeTime)(resume.createdAt.getTime());
-                const lastActivityTime = (0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime());
-                const timeRange = `${createdTime} → ${lastActivityTime}`;
-                const messagesStr = `${resume.messageCount}条`;
-                const sizeStr = (0, backup_1.formatFileSize)(resume.fileSize);
-                const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
-                console.log(`    ${connector}${chalk_1.default.cyan(`[${resume.sessionId}]`)} ${chalk_1.default.gray(timeRange)} | ${chalk_1.default.yellow(messagesStr)} | ${chalk_1.default.gray(sizeStr)}${chalk_1.default.magenta(compactStr)}`);
-                // 添加到删除选项（默认选中孤立 resume）
-                allResumeChoices.push({
-                    name: `${chalk_1.default.yellow(displayPath)} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
-                    value: { projectPath: normalizedPath, sessionId: resume.sessionId, isOrphaned: true },
-                    checked: true,
+        // 打印孤立 resume（项目已删除但 resume 文件仍存在）
+        if ((filter === 'all' || filter === 'orphaned') && orphanedResumes.length > 0) {
+            console.log(chalk_1.default.yellow.bold(`\n⚠ 孤立 resume (${orphanedResumes.length} 个 - 项目已删除):\n`));
+            for (const { normalizedPath, resumes } of orphanedResumes) {
+                // 将 normalized path 转换回原始路径格式用于显示
+                const displayPath = normalizedPath.replace(/^-/, '/').replace(/-/g, '/');
+                console.log(`${chalk_1.default.yellow('⚠')} ${chalk_1.default.yellow.bold(displayPath)} ${chalk_1.default.gray(`(${resumes.length} 个 resume)`)}`);
+                resumes.forEach((resume, index) => {
+                    const isLast = index === resumes.length - 1;
+                    const connector = isLast ? '└── ' : '├── ';
+                    // 一行格式: [session-id] 创建时间→最后活动时间 | 消息数 | 磁盘大小 | 压缩次数
+                    const createdTime = (0, scanner_1.formatRelativeTime)(resume.createdAt.getTime());
+                    const lastActivityTime = (0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime());
+                    const timeRange = `${createdTime} → ${lastActivityTime}`;
+                    const messagesStr = `${resume.messageCount}条`;
+                    const sizeStr = (0, backup_1.formatFileSize)(resume.fileSize);
+                    const compactStr = resume.compactCount > 0 ? ` | ${resume.compactCount}次压缩` : '';
+                    console.log(`    ${connector}${chalk_1.default.cyan(`[${resume.sessionId}]`)} ${chalk_1.default.gray(timeRange)} | ${chalk_1.default.yellow(messagesStr)} | ${chalk_1.default.gray(sizeStr)}${chalk_1.default.magenta(compactStr)}`);
+                    // 添加到删除选项（默认选中孤立 resume）
+                    allResumeChoices.push({
+                        name: `${chalk_1.default.yellow(displayPath)} - [${resume.sessionId}] (${(0, scanner_1.formatRelativeTime)(resume.lastActivity.getTime())})`,
+                        value: { projectPath: normalizedPath, sessionId: resume.sessionId, isOrphaned: true },
+                        checked: true,
+                    });
                 });
-            });
-            console.log();
+                console.log();
+            }
         }
     }
     // 汇总（只显示符合条件的）
@@ -306,29 +309,125 @@ async function printProjectResumes(config, result, allowDelete = false, filter =
     if (filter === 'all') {
         console.log(`  总计: ${totalResumes + totalOrphanedResumes} 个 resume`);
     }
-    // 如果允许删除，提供删除功能（只显示符合过滤条件的选项）
-    if (allowDelete && allResumeChoices.length > 0) {
-        // 根据 filter 筛选可删除的选项
-        const filteredChoices = allResumeChoices.filter(choice => {
+    // 如果允许删除，进入删除流程
+    // 注意：在删除模式下，allResumeChoices 可能为空（因为跳过了详细显示），需要单独检查
+    const hasResumesToDelete = validWithResume.length > 0 || invalidWithResume.length > 0 || orphanedResumes.length > 0;
+    if (allowDelete && hasResumesToDelete) {
+        // 按有效/无效/孤立分类显示项目列表（不含 resume 明细）
+        const projectChoices = [];
+        // 有效项目（默认不选中）
+        for (const { projectPath, resumes } of validWithResume) {
+            // 转换为标准化路径格式（与 .claude/projects 目录一致）
+            const normalizedPath = projectPath.replace(/\//g, '-');
+            projectChoices.push({
+                name: `${projectPath} (${resumes.length} 个 resume)`,
+                value: { projectPath: normalizedPath, isValid: true, isOrphaned: false, resumes },
+                checked: false,
+            });
+        }
+        // 无效项目（默认不选中，因为路径不存在但可能是误配置）
+        for (const { projectPath, resumes } of invalidWithResume) {
+            // 转换为标准化路径格式
+            const normalizedPath = projectPath.replace(/\//g, '-');
+            projectChoices.push({
+                name: `${projectPath} (${resumes.length} 个 resume)`,
+                value: { projectPath: normalizedPath, isValid: false, isOrphaned: false, resumes },
+                checked: false,
+            });
+        }
+        // 孤立项目（默认全选，因为项目已删除，resume 没有意义）
+        for (const { normalizedPath, resumes } of orphanedResumes) {
+            // 使用 .claude/projects 路径格式
+            const displayPath = `~/.claude/projects/${normalizedPath}`;
+            projectChoices.push({
+                name: `${displayPath} (${resumes.length} 个 resume)`,
+                value: { projectPath: normalizedPath, isValid: false, isOrphaned: true, resumes },
+                checked: true,
+            });
+        }
+        if (projectChoices.length === 0) {
+            console.log(chalk_1.default.yellow('\n没有包含 resume 的项目'));
+            return;
+        }
+        // 根据 filter 筛选可选项目
+        const filteredProjectChoices = projectChoices.filter(choice => {
             if (filter === 'all')
                 return true;
             if (filter === 'valid')
-                return !choice.value.isOrphaned && !choice.checked; // 有效项目的默认不选中
+                return choice.value.isValid && !choice.value.isOrphaned;
             if (filter === 'invalid')
-                return !choice.value.isOrphaned && choice.checked; // 无效项目的默认选中
+                return !choice.value.isValid && !choice.value.isOrphaned;
             if (filter === 'orphaned')
                 return choice.value.isOrphaned;
             return true;
         });
-        if (filteredChoices.length === 0) {
-            console.log(chalk_1.default.yellow('\n没有符合条件的 resume 可以删除'));
+        // 第一步：选择项目
+        console.log(chalk_1.default.bold('\n请选择要删除 resume 的项目：\n'));
+        // 根据项目类型生成带颜色的选项名称
+        const getProjectChoiceName = (c) => {
+            const statusIcon = c.value.isOrphaned ? '⚠' : c.value.isValid ? '✓' : '✗';
+            const statusColor = c.value.isOrphaned ? chalk_1.default.yellow : c.value.isValid ? chalk_1.default.green : chalk_1.default.red;
+            return `${statusColor(statusIcon)} ${c.name}`;
+        };
+        const selectedProjects = await (0, prompts_1.checkbox)({
+            message: '选择项目（空格选择，回车确认）:',
+            choices: filteredProjectChoices.map(c => ({
+                name: getProjectChoiceName(c),
+                value: c.value,
+                checked: c.checked,
+            })),
+            pageSize: 15,
+            theme: {
+                style: {
+                    keysHelpTip: () => undefined,
+                },
+            },
+        });
+        if (selectedProjects.length === 0) {
+            console.log(chalk_1.default.yellow('未选择任何项目，操作已取消'));
             return;
         }
-        console.log();
+        // 收集所有选中项目的 resume
+        const allSelectedResumes = [];
+        for (const project of selectedProjects) {
+            for (const resume of project.resumes) {
+                allSelectedResumes.push({
+                    name: '', // 动态生成
+                    value: {
+                        projectPath: project.projectPath,
+                        sessionId: resume.sessionId,
+                        isOrphaned: project.isOrphaned,
+                        lastActivity: resume.lastActivity,
+                        messageCount: resume.messageCount,
+                        fileSize: resume.fileSize,
+                    },
+                    checked: true, // 默认全选
+                });
+            }
+        }
+        // 第二步：选择要删除的 resume
+        console.log(chalk_1.default.bold(`\n已选择 ${selectedProjects.length} 个项目，共 ${allSelectedResumes.length} 个 resume，请选择要删除的：\n`));
+        // 根据 resume 所属项目的类型生成带颜色的选项名称（完整路径 + 详细信息）
+        const getResumeChoiceName = (c) => {
+            const statusIcon = c.value.isOrphaned ? '⚠' : '✓';
+            const statusColor = c.value.isOrphaned ? chalk_1.default.yellow : chalk_1.default.green;
+            // 统一使用 .claude/projects 路径格式
+            const displayPath = `~/.claude/projects/${c.value.projectPath}`;
+            // 显示详细信息
+            const timeStr = c.value.lastActivity ? (0, scanner_1.formatRelativeTime)(c.value.lastActivity.getTime()) : 'N/A';
+            const msgStr = c.value.messageCount !== undefined ? `${c.value.messageCount}条` : 'N/A';
+            const sizeStr = c.value.fileSize ? (0, backup_1.formatFileSize)(c.value.fileSize) : 'N/A';
+            // 在一行内显示完整信息，不截断
+            return `${statusColor(statusIcon)} ${displayPath} | ${chalk_1.default.cyan(c.value.sessionId)} | ${timeStr} | ${msgStr} | ${sizeStr}`;
+        };
         const selectedResumes = await (0, prompts_1.checkbox)({
-            message: '选择要删除的 resume（空格选择，回车确认）:',
-            choices: filteredChoices.map((c) => ({ name: c.name, value: c.value, checked: c.checked })),
-            pageSize: 20,
+            message: '选择要删除的 resume（空格选择，回车确认，全选请按 a）:',
+            choices: allSelectedResumes.map(c => ({
+                name: getResumeChoiceName(c),
+                value: c.value,
+                checked: c.checked,
+            })),
+            pageSize: 15,
             theme: {
                 style: {
                     keysHelpTip: () => undefined,
@@ -339,6 +438,7 @@ async function printProjectResumes(config, result, allowDelete = false, filter =
             console.log(chalk_1.default.yellow('未选择任何 resume，操作已取消'));
             return;
         }
+        // 第三步：确认删除
         const confirmed = await (0, prompts_1.confirm)({
             message: chalk_1.default.red(`确认删除选中的 ${selectedResumes.length} 个 resume？`),
             default: false,
@@ -347,7 +447,7 @@ async function printProjectResumes(config, result, allowDelete = false, filter =
             console.log(chalk_1.default.yellow('操作已取消'));
             return;
         }
-        // 按项目分组删除
+        // 执行删除
         const deleteByProject = new Map();
         for (const { projectPath, sessionId } of selectedResumes) {
             const set = deleteByProject.get(projectPath) || new Set();
@@ -359,7 +459,7 @@ async function printProjectResumes(config, result, allowDelete = false, filter =
             const deleted = await (0, scanner_1.deleteProjectResumes)(projectPath, sessionIds);
             totalDeleted += deleted;
         }
-        console.log(chalk_1.default.green(`✓ 成功删除 ${totalDeleted} 个 resume！`));
+        console.log(chalk_1.default.green(`\n✓ 成功删除 ${totalDeleted} 个 resume！`));
     }
 }
 const version = '1.0.0';
@@ -386,8 +486,8 @@ ${chalk_1.default.bold('常用命令:')}
     ${chalk_1.default.cyan('lcch project <path> --resume')}   查看项目 resume 历史
 
   ${chalk_1.default.bold('备份管理:')}
-    ${chalk_1.default.cyan('lcch backup_config list')}        列出所有备份
-    ${chalk_1.default.cyan('lcch backup_config create')}      创建备份
+    ${chalk_1.default.cyan('lcch backup_config list')}        列出所有备份（按类型分组）
+    ${chalk_1.default.cyan('lcch backup_config create')}      交互式创建备份（默认备份全部）
     ${chalk_1.default.cyan('lcch backup_config restore')}     恢复备份
     ${chalk_1.default.cyan('lcch backup_config delete')}      删除备份
 
@@ -593,7 +693,7 @@ projectsCmd
             }
         }
         // 创建备份
-        const backupPath = await (0, backup_1.createBackup)();
+        const backupPath = await (0, backup_1.createBackup)('config');
         console.log(chalk_1.default.green(`\n✓ 已创建备份: ${path.basename(backupPath)}`));
         console.log(chalk_1.default.gray(`  恢复命令: lcch backup_config restore ${path.basename(backupPath)}`));
         // 执行删除
@@ -844,17 +944,17 @@ const backupCmd = commander_1.program
     .description('管理 Claude Code 配置备份')
     .addHelpText('after', `
 ${chalk_1.default.bold('子命令:')}
-  ${chalk_1.default.cyan('list')}              列出所有备份文件
-  ${chalk_1.default.cyan('create')}            手动创建配置备份
+  ${chalk_1.default.cyan('list')}              列出所有备份文件（按类型分组）
+  ${chalk_1.default.cyan('create')}            交互式创建配置备份（默认备份 .claude.json 和 settings.json）
   ${chalk_1.default.cyan('restore [file]')}    恢复配置备份
   ${chalk_1.default.cyan('delete [file]')}     删除备份文件
 
 ${chalk_1.default.bold('常用示例:')}
   ${chalk_1.default.cyan('lcch backup_config list')}              列出所有备份
-  ${chalk_1.default.cyan('lcch backup_config create')}            创建备份
+  ${chalk_1.default.cyan('lcch backup_config create')}            交互式选择创建备份
+  ${chalk_1.default.cyan('lcch backup_config create --target config')}  只备份 .claude.json
   ${chalk_1.default.cyan('lcch backup_config restore')}           交互式选择恢复
   ${chalk_1.default.cyan('lcch backup_config restore <file>')}    直接恢复指定备份
-  ${chalk_1.default.cyan('lcch backup_config restore <file> --force')}  强制恢复
   ${chalk_1.default.cyan('lcch backup_config delete')}            交互式选择删除
   ${chalk_1.default.cyan('lcch backup_config delete <file>')}     直接删除指定备份
 `);
@@ -862,38 +962,87 @@ ${chalk_1.default.bold('常用示例:')}
 backupCmd
     .command('list')
     .description('列出所有备份文件')
-    .action(async () => {
+    .option('--target <target>', '只显示指定类型的备份 (config|settings)')
+    .action(async (options) => {
     try {
-        const backups = await (0, backup_1.listBackups)();
+        let backups = await (0, backup_1.listBackups)();
+        if (options.target) {
+            if (options.target !== 'config' && options.target !== 'settings') {
+                console.error(chalk_1.default.red('错误: --target 必须是 config 或 settings'));
+                process.exit(1);
+            }
+            backups = backups.filter(b => b.target === options.target);
+        }
         if (backups.length === 0) {
             console.log(chalk_1.default.yellow('没有找到备份文件'));
             return;
         }
-        console.log(chalk_1.default.bold(`\n共 ${backups.length} 个备份文件:\n`));
-        backups.forEach((backup, index) => {
-            console.log(`${index + 1}. ${chalk_1.default.cyan(backup.filename)}`);
-            console.log(`   ${chalk_1.default.gray('创建时间:')} ${(0, scanner_1.formatDate)(backup.createdAt)}`);
-            console.log(`   ${chalk_1.default.gray('大小:')} ${(0, backup_1.formatFileSize)(backup.size)}`);
-            console.log();
-        });
+        // 按类型分组
+        const configBackups = backups.filter(b => b.target === 'config');
+        const settingsBackups = backups.filter(b => b.target === 'settings');
+        if (configBackups.length > 0) {
+            console.log(chalk_1.default.bold(`\n.claude.json 备份 (${configBackups.length}个):`));
+            configBackups.forEach((backup, index) => {
+                const isAuto = backup.filename.includes('backup_auto_before_restore');
+                console.log(`  ${index + 1}. ${chalk_1.default.cyan(backup.filename)}${isAuto ? chalk_1.default.gray(' (自动备份)') : ''}`);
+                console.log(`     ${chalk_1.default.gray('时间:')} ${(0, scanner_1.formatDate)(backup.createdAt)}  ${chalk_1.default.gray('大小:')} ${(0, backup_1.formatFileSize)(backup.size)}`);
+            });
+        }
+        if (settingsBackups.length > 0) {
+            console.log(chalk_1.default.bold(`\nsettings.json 备份 (${settingsBackups.length}个):`));
+            settingsBackups.forEach((backup, index) => {
+                const isAuto = backup.filename.includes('backup_auto_before_restore');
+                console.log(`  ${index + 1}. ${chalk_1.default.cyan(backup.filename)}${isAuto ? chalk_1.default.gray(' (自动备份)') : ''}`);
+                console.log(`     ${chalk_1.default.gray('时间:')} ${(0, scanner_1.formatDate)(backup.createdAt)}  ${chalk_1.default.gray('大小:')} ${(0, backup_1.formatFileSize)(backup.size)}`);
+            });
+        }
+        console.log();
     }
     catch (error) {
         console.error(chalk_1.default.red(`错误: ${error.message}`));
         process.exit(1);
     }
 });
-// lcch backup_config create - 手动创建备份
+// lcch backup_config create - 创建备份
 backupCmd
     .command('create')
     .description('手动创建配置备份')
-    .action(async () => {
+    .option('--target <target>', '指定备份目标 (config|settings)')
+    .action(async (options) => {
     try {
-        const spinner = createSpinner('正在创建备份...');
-        spinner.start();
-        const backupPath = await (0, backup_1.createBackup)();
-        spinner.stop();
-        console.log(chalk_1.default.green(`✓ 备份已创建: ${path.basename(backupPath)}`));
-        console.log(chalk_1.default.gray(`  完整路径: ${backupPath}`));
+        let targets = [];
+        if (options.target) {
+            if (options.target !== 'config' && options.target !== 'settings') {
+                console.error(chalk_1.default.red('错误: --target 必须是 config 或 settings'));
+                process.exit(1);
+            }
+            targets = [options.target];
+        }
+        else {
+            // 交互式多选
+            const { selectedTargets } = await inquirer_1.default.prompt([{
+                    type: 'checkbox',
+                    name: 'selectedTargets',
+                    message: '选择要备份的文件（空格选择，回车确认）:',
+                    choices: [
+                        { name: '~/.claude.json', value: 'config', checked: true },
+                        { name: '~/.claude/settings.json', value: 'settings', checked: true },
+                    ],
+                }]);
+            if (selectedTargets.length === 0) {
+                console.log(chalk_1.default.yellow('未选择任何文件，操作已取消'));
+                return;
+            }
+            targets = selectedTargets;
+        }
+        for (const target of targets) {
+            const label = target === 'config' ? '.claude.json' : 'settings.json';
+            const spinner = createSpinner(`正在备份 ${label}...`);
+            spinner.start();
+            const backupPath = await (0, backup_1.createBackup)(target);
+            spinner.stop();
+            console.log(chalk_1.default.green(`✓ 备份已创建: ${path.basename(backupPath)}`));
+        }
     }
     catch (error) {
         console.error(chalk_1.default.red(`错误: ${error.message}`));
@@ -914,8 +1063,18 @@ backupCmd
                 backupPath = file;
             }
             else {
-                // 如果在 .lcch/backups 目录中，直接引用
-                const backupDir = path.join(os.homedir(), '.lcch', 'backups');
+                // 通过文件名前缀推断目录
+                let backupDir;
+                if (file.startsWith('.claude.json.')) {
+                    backupDir = path.join(os.homedir(), '.lcch', 'backups', 'config');
+                }
+                else if (file.startsWith('settings.json.')) {
+                    backupDir = path.join(os.homedir(), '.lcch', 'backups', 'settings');
+                }
+                else {
+                    console.error(chalk_1.default.red('错误: 无法识别的备份文件名'));
+                    process.exit(1);
+                }
                 backupPath = path.join(backupDir, file);
             }
         }
@@ -931,7 +1090,7 @@ backupCmd
                     name: 'selectedBackup',
                     message: '选择要恢复的备份:',
                     choices: backups.map(b => ({
-                        name: `${b.filename} (${(0, scanner_1.formatDate)(b.createdAt)}, ${(0, backup_1.formatFileSize)(b.size)})`,
+                        name: `${b.filename} (${b.target === 'config' ? '主配置' : 'Settings'}, ${(0, scanner_1.formatDate)(b.createdAt)}, ${(0, backup_1.formatFileSize)(b.size)})`,
                         value: b.path,
                     })),
                 }]);
@@ -942,20 +1101,22 @@ backupCmd
             process.exit(1);
         }
         if (!options.force) {
-            const { confirm } = await inquirer_1.default.prompt([{
+            const { confirmRestore } = await inquirer_1.default.prompt([{
                     type: 'confirm',
-                    name: 'confirm',
+                    name: 'confirmRestore',
                     message: chalk_1.default.yellow(`确认从 ${path.basename(backupPath)} 恢复配置？`),
                     default: false,
                 }]);
-            if (!confirm) {
+            if (!confirmRestore) {
                 console.log(chalk_1.default.yellow('操作已取消'));
                 return;
             }
         }
         await (0, backup_1.restoreBackup)(backupPath);
-        console.log(chalk_1.default.green(`✓ 配置已成功恢复！`));
-        console.log(chalk_1.default.gray(`  提示: 如需恢复，可使用 lcch backup_config restore`));
+        const filename = path.basename(backupPath);
+        const targetLabel = filename.startsWith('.claude.json.') ? '.claude.json' : 'settings.json';
+        console.log(chalk_1.default.green(`✓ ${targetLabel} 配置已成功恢复！`));
+        console.log(chalk_1.default.gray(`  恢复前已创建自动备份（覆盖旧备份）`));
     }
     catch (error) {
         console.error(chalk_1.default.red(`错误: ${error.message}`));
@@ -968,43 +1129,66 @@ backupCmd
     .description('删除备份文件')
     .action(async (file) => {
     try {
-        let backupPath;
         if (file) {
+            let backupPath;
             if (path.isAbsolute(file)) {
                 backupPath = file;
             }
             else {
-                // 如果在 .lcch/backups 目录中，直接引用
-                const backupDir = path.join(os.homedir(), '.lcch', 'backups');
+                // 通过文件名前缀推断目录
+                let backupDir;
+                if (file.startsWith('.claude.json.')) {
+                    backupDir = path.join(os.homedir(), '.lcch', 'backups', 'config');
+                }
+                else if (file.startsWith('settings.json.')) {
+                    backupDir = path.join(os.homedir(), '.lcch', 'backups', 'settings');
+                }
+                else {
+                    console.error(chalk_1.default.red('错误: 无法识别的备份文件名'));
+                    process.exit(1);
+                }
                 backupPath = path.join(backupDir, file);
             }
-            const { confirm } = await inquirer_1.default.prompt([{
+            const { confirmDelete } = await inquirer_1.default.prompt([{
                     type: 'confirm',
-                    name: 'confirm',
+                    name: 'confirmDelete',
                     message: `确认删除 ${path.basename(backupPath)}？`,
                     default: false,
                 }]);
-            if (!confirm) {
+            if (!confirmDelete) {
                 console.log(chalk_1.default.yellow('操作已取消'));
                 return;
             }
             await (0, backup_1.deleteBackup)(backupPath);
             console.log(chalk_1.default.green('✓ 备份已删除'));
-            console.log(chalk_1.default.gray(`  提示: 如需恢复，可使用 lcch backup_config restore`));
         }
         else {
-            // 交互式选择多个
+            // 交互式选择多个，按类型分组
             const backups = await (0, backup_1.listBackups)();
             if (backups.length === 0) {
                 console.log(chalk_1.default.yellow('没有找到备份文件'));
                 return;
             }
-            const selectedBackups = await (0, prompts_1.checkbox)({
-                message: '选择要删除的备份（空格选择，回车确认）:',
-                choices: backups.map(b => ({
+            const configBackups = backups.filter(b => b.target === 'config');
+            const settingsBackups = backups.filter(b => b.target === 'settings');
+            const choices = [];
+            if (configBackups.length > 0) {
+                choices.push(new prompts_1.Separator('.claude.json 备份:'));
+                choices.push(...configBackups.map(b => ({
                     name: `${b.filename} (${(0, scanner_1.formatDate)(b.createdAt)})`,
                     value: b.path,
-                })),
+                })));
+            }
+            if (settingsBackups.length > 0) {
+                choices.push(new prompts_1.Separator('settings.json 备份:'));
+                choices.push(...settingsBackups.map(b => ({
+                    name: `${b.filename} (${(0, scanner_1.formatDate)(b.createdAt)})`,
+                    value: b.path,
+                })));
+            }
+            const selectedBackups = await (0, prompts_1.checkbox)({
+                message: '选择要删除的备份（空格选择，回车确认）:',
+                choices,
                 theme: {
                     style: {
                         keysHelpTip: () => undefined,
@@ -1027,7 +1211,6 @@ backupCmd
                 await (0, backup_1.deleteBackup)(bp);
             }
             console.log(chalk_1.default.green(`✓ 已删除 ${selectedBackups.length} 个备份`));
-            console.log(chalk_1.default.gray(`  提示: 如需恢复，可使用 lcch backup_config restore`));
         }
     }
     catch (error) {
