@@ -10,7 +10,7 @@
 import { program } from 'commander';
 import chalk from 'chalk';
 import inquirer from 'inquirer';
-import { checkbox, confirm, input, select } from '@inquirer/prompts';
+import { checkbox, confirm, input, select, Separator } from '@inquirer/prompts';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import * as os from 'os';
@@ -1320,34 +1320,40 @@ backupCmd
   .description('删除备份文件')
   .action(async (file) => {
     try {
-      let backupPath: string;
-
       if (file) {
+        let backupPath: string;
         if (path.isAbsolute(file)) {
           backupPath = file;
         } else {
-          // 如果在 .lcch/backups 目录中，直接引用
-          const backupDir = path.join(os.homedir(), '.lcch', 'backups');
+          // 通过文件名前缀推断目录
+          let backupDir: string;
+          if (file.startsWith('.claude.json.')) {
+            backupDir = path.join(os.homedir(), '.lcch', 'backups', 'config');
+          } else if (file.startsWith('settings.json.')) {
+            backupDir = path.join(os.homedir(), '.lcch', 'backups', 'settings');
+          } else {
+            console.error(chalk.red('错误: 无法识别的备份文件名'));
+            process.exit(1);
+          }
           backupPath = path.join(backupDir, file);
         }
 
-        const { confirm } = await inquirer.prompt([{
+        const { confirmDelete } = await inquirer.prompt([{
           type: 'confirm',
-          name: 'confirm',
+          name: 'confirmDelete',
           message: `确认删除 ${path.basename(backupPath)}？`,
           default: false,
         }]);
 
-        if (!confirm) {
+        if (!confirmDelete) {
           console.log(chalk.yellow('操作已取消'));
           return;
         }
 
         await deleteBackup(backupPath);
-      console.log(chalk.green('✓ 备份已删除'));
-      console.log(chalk.gray(`  提示: 如需恢复，可使用 lcch backup_config restore`));
+        console.log(chalk.green('✓ 备份已删除'));
       } else {
-        // 交互式选择多个
+        // 交互式选择多个，按类型分组
         const backups = await listBackups();
 
         if (backups.length === 0) {
@@ -1355,12 +1361,30 @@ backupCmd
           return;
         }
 
-        const selectedBackups = await checkbox({
-          message: '选择要删除的备份（空格选择，回车确认）:',
-          choices: backups.map(b => ({
+        const configBackups = backups.filter(b => b.target === 'config');
+        const settingsBackups = backups.filter(b => b.target === 'settings');
+
+        const choices: ({ name: string; value: string } | Separator)[] = [];
+
+        if (configBackups.length > 0) {
+          choices.push(new Separator('.claude.json 备份:'));
+          choices.push(...configBackups.map(b => ({
             name: `${b.filename} (${formatDate(b.createdAt)})`,
             value: b.path,
-          })),
+          })));
+        }
+
+        if (settingsBackups.length > 0) {
+          choices.push(new Separator('settings.json 备份:'));
+          choices.push(...settingsBackups.map(b => ({
+            name: `${b.filename} (${formatDate(b.createdAt)})`,
+            value: b.path,
+          })));
+        }
+
+        const selectedBackups = await checkbox({
+          message: '选择要删除的备份（空格选择，回车确认）:',
+          choices,
           theme: {
             style: {
               keysHelpTip: () => undefined,
@@ -1386,8 +1410,7 @@ backupCmd
         for (const bp of selectedBackups) {
           await deleteBackup(bp);
         }
-      console.log(chalk.green(`✓ 已删除 ${selectedBackups.length} 个备份`));
-      console.log(chalk.gray(`  提示: 如需恢复，可使用 lcch backup_config restore`));
+        console.log(chalk.green(`✓ 已删除 ${selectedBackups.length} 个备份`));
       }
 
     } catch (error) {
