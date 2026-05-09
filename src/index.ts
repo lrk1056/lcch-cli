@@ -594,8 +594,8 @@ ${chalk.bold('常用命令:')}
     ${chalk.cyan('lcch project <path> --resume')}   查看项目 resume 历史
 
   ${chalk.bold('备份管理:')}
-    ${chalk.cyan('lcch backup_config list')}        列出所有备份
-    ${chalk.cyan('lcch backup_config create')}      创建备份
+    ${chalk.cyan('lcch backup_config list')}        列出所有备份（按类型分组）
+    ${chalk.cyan('lcch backup_config create')}      交互式创建备份（默认备份全部）
     ${chalk.cyan('lcch backup_config restore')}     恢复备份
     ${chalk.cyan('lcch backup_config delete')}      删除备份
 
@@ -1118,17 +1118,17 @@ const backupCmd = program
   .description('管理 Claude Code 配置备份')
   .addHelpText('after', `
 ${chalk.bold('子命令:')}
-  ${chalk.cyan('list')}              列出所有备份文件
-  ${chalk.cyan('create')}            手动创建配置备份
+  ${chalk.cyan('list')}              列出所有备份文件（按类型分组）
+  ${chalk.cyan('create')}            交互式创建配置备份（默认备份 .claude.json 和 settings.json）
   ${chalk.cyan('restore [file]')}    恢复配置备份
   ${chalk.cyan('delete [file]')}     删除备份文件
 
 ${chalk.bold('常用示例:')}
   ${chalk.cyan('lcch backup_config list')}              列出所有备份
-  ${chalk.cyan('lcch backup_config create')}            创建备份
+  ${chalk.cyan('lcch backup_config create')}            交互式选择创建备份
+  ${chalk.cyan('lcch backup_config create --target config')}  只备份 .claude.json
   ${chalk.cyan('lcch backup_config restore')}           交互式选择恢复
   ${chalk.cyan('lcch backup_config restore <file>')}    直接恢复指定备份
-  ${chalk.cyan('lcch backup_config restore <file> --force')}  强制恢复
   ${chalk.cyan('lcch backup_config delete')}            交互式选择删除
   ${chalk.cyan('lcch backup_config delete <file>')}     直接删除指定备份
 `);
