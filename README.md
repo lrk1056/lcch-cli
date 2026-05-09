@@ -84,26 +84,42 @@ lcch project <path> --resume --sessions
 
 ### 备份管理
 
-备份文件存储在 `~/.lcch/backups/` 目录中，文件名为 `claude_config_backup.<timestamp>`。
+备份文件按类型存储：
+- `.claude.json` 备份：`~/.lcch/backups/config/`
+- `settings.json` 备份：`~/.lcch/backups/settings/`
+
+文件名格式：
+- `.claude.json.backup.<timestamp>` / `settings.json.backup.<timestamp>` — 手动备份
+- `.claude.json.backup_auto_before_restore` / `settings.json.backup_auto_before_restore` — 恢复前自动备份（固定名称，覆盖旧备份）
 
 ```bash
-# 列出备份
+# 列出所有备份（按类型分组显示）
 lcch backup_config list
 
-# 创建备份
+# 只列出 config 备份
+lcch backup_config list --target config
+
+# 交互式创建备份（默认同时备份 .claude.json 和 settings.json）
 lcch backup_config create
 
-# 恢复备份（交互式选择）
+# 只备份 .claude.json
+lcch backup_config create --target config
+
+# 只备份 settings.json
+lcch backup_config create --target settings
+
+# 交互式选择恢复
 lcch backup_config restore
 
-# 恢复指定备份（按文件名）
-lcch backup_config restore claude_config_backup.1234567890
+# 直接恢复指定备份
+lcch backup_config restore .claude.json.backup.1234567890
+lcch backup_config restore settings.json.backup.1234567890
 
-# 删除备份（交互式选择）
+# 交互式选择删除
 lcch backup_config delete
 
-# 删除指定备份（按文件名）
-lcch backup_config delete claude_config_backup.1234567890
+# 直接删除指定备份
+lcch backup_config delete .claude.json.backup.1234567890
 ```
 
 ### MCP 服务器管理
@@ -350,10 +366,11 @@ lcch backup_config create
 lcch backup_config list
 
 # 恢复指定备份
-lcch backup_config restore claude_config_backup.1234567890
+lcch backup_config restore .claude.json.backup.1234567890
+lcch backup_config restore settings.json.backup.1234567890
 
 # 删除指定备份
-lcch backup_config delete claude_config_backup.1234567890
+lcch backup_config delete .claude.json.backup.1234567890
 
 # 列出所有 MCP 服务器
 lcch mcp list
@@ -395,8 +412,8 @@ lcch scan-secrets --show
 - `lcch projects clean` 默认使用交互式选择，支持多选和二次确认
 - `--force` 会跳过所有确认直接删除，请谨慎使用
 - 清理前会自动创建备份，可通过 `lcch backup_config restore` 恢复
-- 备份文件存储在 `~/.lcch/backups/` 目录中
-- 备份文件名格式：`claude_config_backup.<timestamp>`
+- 备份文件按类型存储在 `~/.lcch/backups/config/` 和 `~/.lcch/backups/settings/` 目录中
+- 备份文件名格式：`.claude.json.backup.<timestamp>` / `settings.json.backup.<timestamp>`
 - `lcch project <path>` 支持相对路径和 `~` 符号（如 `lcch project ~/workspace/project`）
 - `lcch mcp list` 按全局/项目级分类显示 MCP 服务器
 - `lcch mcp info` 交互式查看 MCP 服务器详细配置
