@@ -371,3 +371,73 @@ lcch backup_config delete .claude.json.backup.1734567890
 
 💡 **注意**：恢复前自动创建的 `*.backup_auto_before_restore` 会在下次恢复时被覆盖。
 
+## 场景四：导出会话记录
+
+需要将某项目的会话导出为文件，用于存档或分享。
+
+### 交互式导出
+
+```bash
+lcch projects export
+```
+
+交互流程：
+1. **选择项目**：显示有效/无效项目列表，支持搜索过滤
+2. **选择会话**：显示该项目的所有会话（按时间倒序），可多选
+3. **选择角色**：用户消息 / 助手消息 / 全部
+4. **选择内容类型**：文本 / 工具调用 / 工具结果 / 思考过程 / 全部
+5. **选择格式**：JSON / Markdown / HTML / Text
+6. **确认导出**
+
+输出示例：
+
+```
+📤 导出会话
+
+[1/5] 选择项目
+  请选择要导出的项目：
+  ✓ /Users/lrk/workspace/my-project
+  ✓ /Users/lrk/workspace/another-project
+  ✗ /Users/lrk/deleted-app
+
+[2/5] 选择会话 (共 23 个)
+  ├─ 2025-01-16 12:30 (最近活动)
+  ├─ 2025-01-16 09:00
+  └─ 2025-01-15 16:45
+  ...（选择后显示已选: X 个）
+
+[3/5] 选择角色
+  ◉ 全部
+  ○ 用户消息
+  ○ 助手消息
+
+[4/5] 选择内容类型
+  ◉ 全部
+  ○ 文本 (text)
+  ○ 工具调用 (tool_use)
+  ○ 工具结果 (tool_result)
+  ○ 思考过程 (thinking)
+
+[5/5] 选择格式
+  ( ) json     - 适合程序处理
+  (>) markdown - 适合阅读
+  ( ) html     - 适合分享
+  ( ) text     - 纯文本
+
+✅ 导出完成
+📁 保存位置: ~/Desktop/lcch-exports/my-project/2025-01-16_123045.md
+```
+
+### 指定格式和目录导出
+
+```bash
+# 导出为文本格式到指定目录
+lcch projects export --format text --output-dir ./exports
+
+# 导出为 JSON 格式
+lcch projects export --format json
+```
+
+💡 **提示**：默认导出到 `~/Desktop/lcch-exports/<项目名>/<时间戳>.<格式>`
+
+
