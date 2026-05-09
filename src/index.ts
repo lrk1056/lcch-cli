@@ -1137,24 +1137,47 @@ ${chalk.bold('常用示例:')}
 backupCmd
   .command('list')
   .description('列出所有备份文件')
-  .action(async () => {
+  .option('--target <target>', '只显示指定类型的备份 (config|settings)')
+  .action(async (options) => {
     try {
-      const backups = await listBackups();
+      let backups = await listBackups();
+
+      if (options.target) {
+        if (options.target !== 'config' && options.target !== 'settings') {
+          console.error(chalk.red('错误: --target 必须是 config 或 settings'));
+          process.exit(1);
+        }
+        backups = backups.filter(b => b.target === options.target);
+      }
 
       if (backups.length === 0) {
         console.log(chalk.yellow('没有找到备份文件'));
         return;
       }
 
-      console.log(chalk.bold(`\n共 ${backups.length} 个备份文件:\n`));
+      // 按类型分组
+      const configBackups = backups.filter(b => b.target === 'config');
+      const settingsBackups = backups.filter(b => b.target === 'settings');
 
-      backups.forEach((backup, index) => {
-        console.log(`${index + 1}. ${chalk.cyan(backup.filename)}`);
-        console.log(`   ${chalk.gray('创建时间:')} ${formatDate(backup.createdAt)}`);
-        console.log(`   ${chalk.gray('大小:')} ${formatFileSize(backup.size)}`);
-        console.log();
-      });
+      if (configBackups.length > 0) {
+        console.log(chalk.bold(`\n.claude.json 备份 (${configBackups.length}个):`));
+        configBackups.forEach((backup, index) => {
+          const isAuto = backup.filename.includes('backup_auto_before_restore');
+          console.log(`  ${index + 1}. ${chalk.cyan(backup.filename)}${isAuto ? chalk.gray(' (自动备份)') : ''}`);
+          console.log(`     ${chalk.gray('时间:')} ${formatDate(backup.createdAt)}  ${chalk.gray('大小:')} ${formatFileSize(backup.size)}`);
+        });
+      }
 
+      if (settingsBackups.length > 0) {
+        console.log(chalk.bold(`\nsettings.json 备份 (${settingsBackups.length}个):`));
+        settingsBackups.forEach((backup, index) => {
+          const isAuto = backup.filename.includes('backup_auto_before_restore');
+          console.log(`  ${index + 1}. ${chalk.cyan(backup.filename)}${isAuto ? chalk.gray(' (自动备份)') : ''}`);
+          console.log(`     ${chalk.gray('时间:')} ${formatDate(backup.createdAt)}  ${chalk.gray('大小:')} ${formatFileSize(backup.size)}`);
+        });
+      }
+
+      console.log();
     } catch (error) {
       console.error(chalk.red(`错误: ${(error as Error).message}`));
       process.exit(1);
