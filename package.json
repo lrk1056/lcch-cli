@@ -10,7 +10,8 @@
     "build": "tsc",
     "dev": "ts-node src/index.ts",
     "lint": "eslint src/**/*.ts",
-    "test": "jest"
+    "test": "jest",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
     "claude",
@@ -22,6 +23,9 @@
   ],
   "author": "",
   "license": "MIT",
+  "files": [
+    "dist/**/*.js"
+  ],
   "dependencies": {
     "@inquirer/prompts": "^7.10.1",
     "chalk": "^4.1.2",

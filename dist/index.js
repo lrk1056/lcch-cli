@@ -3013,4 +3013,3 @@ function formatNumber(num) {
 }
 // 运行程序
 commander_1.program.parse();
-//# sourceMappingURL=index.js.map

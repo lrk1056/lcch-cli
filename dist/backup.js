@@ -140,4 +140,3 @@ function formatFileSize(bytes) {
     }
     return `${size.toFixed(2)} ${units[unitIndex]}`;
 }
-//# sourceMappingURL=backup.js.map

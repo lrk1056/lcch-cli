@@ -1787,4 +1787,3 @@ async function maskProjectSecrets(projectPath, findings) {
 function escapeRegExp(string) {
     return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
-//# sourceMappingURL=scanner.js.map
