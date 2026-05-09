@@ -789,7 +789,57 @@ lcch hooks list
          事件: pre-commit
 ```
 
+---
 
+## 命令大全索引表
 
+| 模块 | 命令 | 常用参数 | 适用场景 | 说明 |
+|------|------|----------|----------|------|
+| **projects** | `lcch projects list` | `--tree`, `--verbose`, `--sessions`, `--resume`, `--filter <type>` | 浏览所有项目 | 支持多种展示模式，`--filter` 过滤 valid/invalid/orphaned |
+| **projects** | `lcch projects clean` | `--all`, `--force` | 清理无效项目 | `--all` 清理全部，`--force` 强制无确认 |
+| **projects** | `lcch projects export` | `--format <json|markdown|html|text>`, `--output-dir <dir>` | 导出会话 | 交互式选择项目/会话/角色/内容类型 |
+| **project** | `lcch project <path>` | `--sessions`, `--resume`, `--delete-sessions` | 查看单个项目 | `path` 支持相对路径和 `~` 符号 |
+| **backup_config** | `lcch backup_config create` | `--target config\|settings` | 创建备份 | 默认同时备份两种配置 |
+| **backup_config** | `lcch backup_config list` | `--target config\|settings` | 查看备份 | 按类型分组显示 |
+| **backup_config** | `lcch backup_config restore` | `[filename]` | 恢复备份 | 支持交互式或直接指定文件名 |
+| **backup_config** | `lcch backup_config delete` | `[filename]` | 删除备份 | 支持交互式或直接指定文件名 |
+| **mcp** | `lcch mcp list` | — | 查看 MCP 服务器 | 按全局/项目级分类显示 |
+| **mcp** | `lcch mcp info` | `--show` | 查看 MCP 详情 | `--show` 显示完整敏感信息 |
+| **hooks** | `lcch hooks list` | — | 查看 Hooks | 按全局/项目级分类显示 |
+| **config** | `lcch config stats` | — | 查看使用统计 | 显示项目/会话/费用/Token/工具等统计 |
+| **config** | `lcch config path` | — | 查看配置路径 | 显示 .claude.json 等路径 |
+| **cache** | `lcch cache` | `--json` | 查看缓存信息 | 含 API Prompt 缓存统计 |
+| **scan-secrets** | `lcch scan-secrets` | `--show`, `--json` | 扫描敏感信息 | 扫描缓存中的密钥/令牌 |
+| **scan-secrets** | `lcch scan-secrets --mask` | `--restore <path>` | 掩码替换 | 交互式选择项目，自动创建文件级备份 |
+| **scan-secrets** | `lcch scan-secrets --backup` | — | 查看掩码备份 | 列出所有项目的备份信息 |
+
+### 常用组合示例
+
+```bash
+# 查看所有项目树形结构
+lcch projects list --tree
+
+# 查看所有项目的会话并删除
+lcch projects list --sessions --delete-sessions
+
+# 强制清理所有无效项目
+lcch projects clean --force
+
+# 导出为文本格式到指定目录
+lcch projects export --format text --output-dir ~/exports
+
+# 扫描并掩码替换敏感信息
+lcch scan-secrets --mask
+
+# 恢复项目的掩码备份
+lcch scan-secrets --mask --restore ~/.claude/projects/-Users-lrk-workspace-my-project
+
+# 查看 MCP 详情（显示敏感信息）
+lcch mcp info --show
+
+# JSON 格式输出
+lcch cache --json
+lcch scan-secrets --json
+```
 
 
