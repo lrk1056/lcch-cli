@@ -4,7 +4,15 @@
 
 import * as path from 'path';
 import { BackupInfo } from './types';
-import { listBackups, createBackup, restoreBackup, deleteBackup, formatFileSize } from './backup';
+import {
+  listBackups,
+  createBackup,
+  restoreBackup,
+  deleteBackup,
+  formatFileSize,
+  getBackupTargetFromFilename,
+  getConfigSourcePath,
+} from './backup';
 
 // 模拟各个 fs 函数
 const mockEnsureDir = jest.fn().mockResolvedValue(undefined);
@@ -31,6 +39,12 @@ jest.mock('./scanner', () => ({
 }));
 
 describe('backup 模块测试', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPathExists.mockResolvedValue(true);
+    mockReaddir.mockResolvedValue([]);
+  });
+
   describe('formatFileSize', () => {
     test('应正确格式化字节', () => {
       expect(formatFileSize(500)).toBe('500.00 B');
@@ -47,113 +61,145 @@ describe('backup 模块测试', () => {
     test('应正确格式化 GB', () => {
       expect(formatFileSize(1024 * 1024 * 1024)).toBe('1.00 GB');
     });
+  });
 
-    test('应正确处理大数值', () => {
-      expect(formatFileSize(2048)).toBe('2.00 KB');
+  describe('getBackupTargetFromFilename', () => {
+    test('应正确识别 config 类型', () => {
+      expect(getBackupTargetFromFilename('.claude.json.backup.123')).toBe('config');
+      expect(getBackupTargetFromFilename('.claude.json.backup_auto_before_restore')).toBe('config');
+    });
+
+    test('应正确识别 settings 类型', () => {
+      expect(getBackupTargetFromFilename('settings.json.backup.123')).toBe('settings');
+      expect(getBackupTargetFromFilename('settings.json.backup_auto_before_restore')).toBe('settings');
+    });
+
+    test('无法识别时应抛出错误', () => {
+      expect(() => getBackupTargetFromFilename('unknown.txt')).toThrow('无法从文件名推断备份类型');
+    });
+  });
+
+  describe('getConfigSourcePath', () => {
+    test('config 应返回 .claude.json 路径', () => {
+      expect(getConfigSourcePath('config')).toBe('/home/user/.claude.json');
+    });
+
+    test('settings 应返回 settings.json 路径', () => {
+      expect(getConfigSourcePath('settings')).toContain('settings.json');
+    });
+  });
+
+  describe('createBackup', () => {
+    test('应成功创建 config 备份', async () => {
+      mockCopy.mockResolvedValueOnce(undefined);
+
+      const result = await createBackup('config');
+
+      expect(result).toContain('.claude.json.backup.');
+      expect(mockEnsureDir).toHaveBeenCalled();
+      expect(mockCopy).toHaveBeenCalled();
+    });
+
+    test('应成功创建 settings 备份', async () => {
+      mockCopy.mockResolvedValueOnce(undefined);
+
+      const result = await createBackup('settings');
+
+      expect(result).toContain('settings.json.backup.');
+      expect(mockEnsureDir).toHaveBeenCalled();
+      expect(mockCopy).toHaveBeenCalled();
     });
   });
 
   describe('listBackups', () => {
-    beforeEach(() => {
-      jest.clearAllMocks();
-      // 重置默认 mock 行为
-      mockPathExists.mockResolvedValue(true);
-      mockReaddir.mockResolvedValue([]);
-    });
-
     test('备份目录不存在时应返回空数组', async () => {
-      mockPathExists.mockResolvedValueOnce(false);
+      mockPathExists.mockResolvedValue(false);
 
       const result = await listBackups();
 
       expect(result).toEqual([]);
     });
 
-    test('应正确列出备份文件并按时间倒序', async () => {
-      const mockFiles = [
-        'claude_config_backup.1704067200000',
-        'claude_config_backup.1704153600000',
-        'other_file.txt',
-      ];
+    test('应跨目录列出所有备份并按时间倒序', async () => {
+      mockReaddir
+        .mockResolvedValueOnce([
+          '.claude.json.backup.1704067200000',
+          'other_file.txt',
+        ])
+        .mockResolvedValueOnce([
+          'settings.json.backup.1704153600000',
+        ]);
 
-      // 模拟不同文件有不同的 mtime（时间戳大的更新）
       mockStat
         .mockResolvedValueOnce({ mtime: new Date(1704067200000), size: 1024 })
         .mockResolvedValueOnce({ mtime: new Date(1704153600000), size: 2048 });
 
-      mockReaddir.mockResolvedValueOnce(mockFiles as any);
-
       const result = await listBackups();
 
-      // 应过滤掉非备份文件，结果应按时间倒序（最新的在前）
       expect(result).toHaveLength(2);
-      // 时间戳 1704153600000 > 1704067200000，所以第一个应该是 1704153600000
-      expect(result[0].filename).toBe('claude_config_backup.1704153600000');
+      expect(result[0].filename).toBe('settings.json.backup.1704153600000');
+      expect(result[0].target).toBe('settings');
+      expect(result[1].filename).toBe('.claude.json.backup.1704067200000');
+      expect(result[1].target).toBe('config');
     });
 
     test('应包含自动备份文件', async () => {
-      const mockFiles = [
-        'claude_config_backup_auto_before_restore.1704067200000',
-      ];
+      mockReaddir
+        .mockResolvedValueOnce([
+          '.claude.json.backup_auto_before_restore',
+        ])
+        .mockResolvedValueOnce([]);
 
-      mockStat.mockImplementation(() =>
-        Promise.resolve({
-          mtime: new Date(1704067200000),
-          size: 1024,
-        })
-      );
-      mockReaddir.mockResolvedValueOnce(mockFiles as any);
+      mockStat.mockResolvedValue({
+        mtime: new Date(1704067200000),
+        size: 1024,
+      });
 
       const result = await listBackups();
 
       expect(result).toHaveLength(1);
-      expect(result[0].filename).toBe('claude_config_backup_auto_before_restore.1704067200000');
-    });
-  });
-
-  describe('createBackup', () => {
-    beforeEach(() => {
-      jest.clearAllMocks();
-    });
-
-    test('应成功创建备份', async () => {
-      mockCopy.mockResolvedValueOnce(undefined);
-
-      const result = await createBackup();
-
-      expect(result).toContain('claude_config_backup.');
-      expect(mockEnsureDir).toHaveBeenCalled();
-      expect(mockCopy).toHaveBeenCalled();
+      expect(result[0].filename).toBe('.claude.json.backup_auto_before_restore');
+      expect(result[0].target).toBe('config');
     });
   });
 
   describe('restoreBackup', () => {
-    beforeEach(() => {
-      jest.clearAllMocks();
-    });
-
     test('备份文件不存在时应抛出错误', async () => {
       mockPathExists.mockResolvedValueOnce(false);
 
       await expect(restoreBackup('/nonexistent/backup')).rejects.toThrow('备份文件不存在');
     });
 
-    test('应成功恢复备份', async () => {
+    test('恢复 config 时应创建固定名称自动备份并恢复', async () => {
       mockPathExists.mockResolvedValue(true);
       mockCopy.mockResolvedValue(undefined);
 
-      await restoreBackup('/path/to/backup');
+      await restoreBackup('/home/user/.lcch/backups/config/.claude.json.backup.123');
 
-      // 应创建自动备份并恢复
       expect(mockCopy).toHaveBeenCalledTimes(2);
+      expect(mockCopy).toHaveBeenNthCalledWith(
+        1,
+        '/home/user/.claude.json',
+        expect.stringContaining('.claude.json.backup_auto_before_restore')
+      );
+    });
+
+    test('恢复 settings 时应创建固定名称自动备份并恢复', async () => {
+      mockPathExists.mockResolvedValue(true);
+      mockCopy.mockResolvedValue(undefined);
+
+      await restoreBackup('/home/user/.lcch/backups/settings/settings.json.backup.123');
+
+      expect(mockCopy).toHaveBeenCalledTimes(2);
+      expect(mockCopy).toHaveBeenNthCalledWith(
+        1,
+        expect.stringContaining('settings.json'),
+        expect.stringContaining('settings.json.backup_auto_before_restore')
+      );
     });
   });
 
   describe('deleteBackup', () => {
-    beforeEach(() => {
-      jest.clearAllMocks();
-    });
-
     test('备份文件不存在时应抛出错误', async () => {
       mockPathExists.mockResolvedValueOnce(false);
 
@@ -170,8 +216,3 @@ describe('backup 模块测试', () => {
     });
   });
 });
-
-// 辅助函数：用于解析路径
-function basename(p: string): string {
-  return p.split('/').pop() || '';
-}

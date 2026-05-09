@@ -69,8 +69,8 @@ export async function listBackups(): Promise<BackupItem[]> {
 
     for (const filename of files) {
       if (
-        filename.startsWith('.claude.json.backup.') ||
-        filename.startsWith('settings.json.backup.')
+        filename.startsWith('.claude.json.backup') ||
+        filename.startsWith('settings.json.backup')
       ) {
         const backupPath = path.join(backupDir, filename);
         const stats = await fs.stat(backupPath);
