@@ -118,3 +118,8 @@ export interface ExportOptions {
   /** 要导出的内容类型列表（空数组表示全部） */
   contentTypes: ContentType[];
 }
+
+/**
+ * 备份目标类型
+ */
+export type BackupTarget = 'config' | 'settings';
