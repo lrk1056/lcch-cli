@@ -228,3 +228,146 @@ lcch projects list --resume --delete-resumes
 
 💡 **提示**：`--delete-resumes` 只能删除 resume，不能删除会话。删除会话请用 `--delete-sessions`。
 
+## 场景三：备份与恢复配置
+
+在修改配置或清理数据前，先备份以防万一；或从旧备份恢复。
+
+备份文件存储位置：
+- `.claude.json` 备份：`~/.lcch/backups/config/`
+- `settings.json` 备份：`~/.lcch/backups/settings/`
+
+### 创建备份
+
+交互式创建备份（默认同时备份两种配置）：
+
+```bash
+lcch backup_config create
+```
+
+输出示例：
+
+```
+💾 创建配置备份
+
+请选择要备份的配置：
+  ◉ ☐ .claude.json (Claude 主配置)
+  ◉ ☐ settings.json (全局设置)
+
+[选择全部] [取消选择] [确认]
+
+✅ 已创建备份：
+  ├─ .claude.json.backup.1734567890
+  └─ settings.json.backup.1734567890
+```
+
+只备份一种配置：
+
+```bash
+lcch backup_config create --target config    # 只备份 .claude.json
+lcch backup_config create --target settings  # 只备份 settings.json
+```
+
+### 查看备份列表
+
+```bash
+lcch backup_config list
+```
+
+输出示例：
+
+```
+📋 配置备份列表
+
+📁 config (.claude.json) - ~/.lcch/backups/config/
+  ├─ .claude.json.backup.1734567890 (2025-01-15 14:30, 2.1KB)
+  ├─ .claude.json.backup.1734567000 (2025-01-14 10:00, 2.0KB)
+  └─ .claude.json.backup_auto_before_restore (2025-01-13 16:00, 1.9KB)
+
+📁 settings (settings.json) - ~/.lcch/backups/settings/
+  ├─ settings.json.backup.1734567890 (2025-01-15 14:30, 1.5KB)
+  └─ settings.json.backup.1734555000 (2025-01-12 09:00, 1.4KB)
+```
+
+只显示一种配置：
+
+```bash
+lcch backup_config list --target config
+lcch backup_config list --target settings
+```
+
+### 恢复备份
+
+交互式选择恢复：
+
+```bash
+lcch backup_config restore
+```
+
+输出示例：
+
+```
+♻️ 恢复配置备份
+
+选择要恢复的备份（平铺显示）：
+
+  [1] .claude.json.backup.1734567890 (2025-01-15 14:30)
+  [2] .claude.json.backup.1734567000 (2025-01-14 10:00)
+  [3] .claude.json.backup_auto_before_restore (2025-01-13 16:00)
+  [4] settings.json.backup.1734567890 (2025-01-15 14:30)
+  ...
+
+请选择: 1
+
+⚠️ 恢复将覆盖当前配置
+自动创建覆盖前备份: .claude.json.backup_auto_before_restore
+
+确认恢复？[y/N]: y
+
+✅ 已恢复配置
+```
+
+直接恢复指定备份：
+
+```bash
+lcch backup_config restore .claude.json.backup.1734567890
+lcch backup_config restore settings.json.backup.1734555000
+```
+
+💡 **提示**：恢复前会自动创建 `*.backup_auto_before_restore` 覆盖式备份。
+
+### 删除备份
+
+交互式选择删除（按类型分组）：
+
+```bash
+lcch backup_config delete
+```
+
+输出示例：
+
+```
+🗑️ 删除配置备份
+
+[config]
+  ☐ .claude.json.backup.1734567890
+  ☑ .claude.json.backup.1734567000
+  ☑ .claude.json.backup_auto_before_restore
+
+[settings]
+  ☐ settings.json.backup.1734567890
+  ☐ settings.json.backup.1734555000
+
+已选择: 3 个备份
+确认删除？[y/N]: y
+
+✅ 已删除 3 个备份
+```
+
+直接删除指定备份：
+
+```bash
+lcch backup_config delete .claude.json.backup.1734567890
+```
+
+💡 **注意**：恢复前自动创建的 `*.backup_auto_before_restore` 会在下次恢复时被覆盖。
+
