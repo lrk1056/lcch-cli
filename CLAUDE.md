@@ -24,7 +24,7 @@ CLI 使用 commander 解析命令行参数，inquirer 处理交互式提示。
 
 - **src/index.ts** - 主 CLI 入口点，定义所有命令并处理用户交互。使用 chalk 实现彩色终端输出。
 - **src/scanner.ts** - 核心扫描和数据获取逻辑。读取 Claude 配置、扫描项目、读取会话/resume 历史、从 settings.json 获取 MCP 服务器和 Hooks，提供统计计算。
-- **src/backup.ts** - 备份管理模块，用于在 `~/.lcch/backups/` 中创建、列出、恢复和删除配置备份。
+- **src/backup.ts** - 备份管理模块，在 `~/.lcch/backups/config/` 和 `~/.lcch/backups/settings/` 中创建、列出、恢复和删除配置备份。支持 `.claude.json` 和 `settings.json` 两种目标。
 - **src/export.ts** - 会话导出模块，将项目会话导出为 JSON、Markdown、HTML（交互式）或纯文本格式。
 - **src/types.ts** - TypeScript 类型定义，包括 ClaudeConfig、ProjectConfig、ScanResult、BackupInfo 等。
 
@@ -39,6 +39,11 @@ CLI 使用 commander 解析命令行参数，inquirer 处理交互式提示。
 - `lcch project <path> [--sessions|--resume]` - 显示单个项目信息、会话或 resume
   - `--delete-sessions` - 删除会话历史记录（与 `--sessions` 配合使用）
 - `lcch backup_config [list|create|restore|delete]` - 管理配置备份
+  - `create` - 交互式多选，默认同时备份 `.claude.json` 和 `settings.json`，`--target config|settings` 直接指定
+  - `list` - 按类型分组显示（config / settings），`--target` 过滤
+  - `restore` - 交互式单选（平铺混合），支持 `restore <filename>` 直接恢复
+  - `delete` - 交互式多选（按类型分组），支持 `delete <filename>` 直接删除
+  - 自动备份（恢复前）：固定名称 `*.backup_auto_before_restore`，覆盖旧备份
 - `lcch mcp list` - 列出所有 MCP 服务器（全局 + 项目级）
 - `lcch mcp info [--show]` - 查看 MCP 服务器详细配置（交互式选择，--show 显示敏感信息）
 - `lcch hooks list` - 列出所有 Hooks（全局 + 项目级）
@@ -59,4 +64,4 @@ CLI 使用 commander 解析命令行参数，inquirer 处理交互式提示。
 - Resume 会话：`~/.claude/projects/<normalized-path>/<session-id>.jsonl`
   - 路径标准化：`/Users/lrk/project` → `-Users-lrk-project`（将 `/` 替换为 `-`）
 - 项目提示词：`~/.claude/projects/<normalized-path>/prompts/`
-- LCCH 备份：`~/.lcch/backups/`
+- LCCH 备份：`~/.lcch/backups/config/`（.claude.json）、`~/.lcch/backups/settings/`（settings.json）
