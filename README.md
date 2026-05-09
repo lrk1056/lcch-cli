@@ -440,4 +440,147 @@ lcch projects export --format json
 
 💡 **提示**：默认导出到 `~/Desktop/lcch-exports/<项目名>/<时间戳>.<格式>`
 
+## 场景五：安全扫描
+
+担心缓存中残留了 API 密钥等敏感信息，需要扫描并处理。
+
+### 扫描敏感信息
+
+```bash
+lcch scan-secrets
+```
+
+扫描位置：
+- `~/.claude/settings.json` - 全局设置
+- `~/.claude/projects/` - 项目会话数据
+- `~/.claude/history.jsonl` - 历史会话记录
+- `~/.claude/session-env/` - 会话环境变量
+
+输出示例（已截断）：
+
+```
+🔍 正在扫描缓存中的敏感信息...
+
+⚠️ 发现 125 处敏感信息:
+
+  🔑 Anthropic API Key (1 处)
+     📄 ~/.claude/settings.json
+       ├─ 匹配: sk-s********************cf91
+       │  条数: 1
+       │  行号: 3
+
+  🔑 Bearer Token (94 处)
+     📄 ~/.claude/projects/.../6a26982c-...-093cf.jsonl
+       ├─ 匹配: Authorization: Bearer eyJh********************lSDQ
+       │  条数: 22
+       │  行号: 1175, 1180, 1185, ...
+       └─ 匹配: eyjhbgcioijiuzi1niisinr5cci6ikpxvcj9...
+          条数: 5
+
+  🔑 API Key (30 处)
+     📄 ~/.claude/projects/.../79558259-...-d33a87c.jsonl
+       └─ 匹配: AIza********************gPLY
+          条数: 30
+
+─────────────────────────────────────
+  安全建议
+─────────────────────────────────────
+  1. 定期清理会话历史和 resume 数据
+  2. 定期轮换 API 密钥
+─────────────────────────────────────
+```
+
+💡 **提示**：默认只显示模糊化的密钥（前4位和后4位，中间用 `*` 代替）
+
+### 显示完整密钥
+
+```bash
+lcch scan-secrets --show
+```
+
+⚠️ **注意**：`--show` 会显示完整密钥内容，仅供调试使用，谨慎操作。
+
+### 掩码替换敏感信息
+
+交互式选择项目，扫描并掩码替换敏感信息：
+
+```bash
+lcch scan-secrets --mask
+```
+
+交互流程：
+1. **选择项目**：按有效（绿色✓）/无效（品红✗）/孤立（黄色⚠）分组显示
+2. **确认替换**：显示扫描结果，确认后执行替换
+3. **完成**：显示修改的文件列表和备份创建情况
+
+输出示例：
+
+```
+🔐 掩码替换敏感信息
+
+请选择要处理的项目：
+
+[有效项目]
+  ✓ /Users/lrk/workspace/my-project
+  ✓ /Users/lrk/workspace/another-project
+
+[无效项目]
+  ✗ /Users/lrk/old-project
+
+[孤立项目]
+  ⚠ 6a26982c-...-093cf (session)
+  ⚠ 8b37191d-...-a4d5e (session)
+
+已选择: 2 个有效项目
+
+⚠️ 即将对这些项目执行掩码替换：
+  • 扫描项目缓存目录中的所有支持文件
+  • 将敏感信息替换为 "sk-aaaa****bbbb" 格式
+  • 为每个被修改的文件创建 .backup.<timestamp> 备份
+
+确认执行？[y/N]: y
+
+🔍 正在扫描: /Users/lrk/workspace/my-project
+  扫描完成，发现 15 处敏感信息
+  ✓ 已修改 3 个文件
+
+🔍 正在扫描: /Users/lrk/workspace/another-project
+  扫描完成，发现 8 处敏感信息
+  ✓ 已修改 2 个文件
+
+✅ 处理完成，共修改 5 个文件，创建 5 个备份
+```
+
+### 恢复掩码备份
+
+恢复项目下所有掩码备份：
+
+```bash
+lcch scan-secrets --mask --restore ~/.claude/projects/-Users-lrk-workspace-my-project
+```
+
+### 查看掩码备份
+
+```bash
+lcch scan-secrets --backup
+```
+
+输出示例：
+
+```
+📋 掩码备份列表
+
+项目: /Users/lrk/workspace/my-project
+  ├─ .backup.1734567890 (2025-01-15 14:30, 2.1KB)
+  └─ .backup.1734567000 (2025-01-14 10:00, 1.8KB)
+
+项目: /Users/lrk/workspace/another-project
+  └─ .backup.1734567000 (2025-01-14 10:00, 1.2KB)
+```
+
+💡 **提示**：
+- 自动排除示例值（xxx、placeholder、eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 等）
+- 支持格式：.json, .jsonc, .jsonl, .env, .yaml, .yml, .toml, .txt, .md, .ts, .js, .sh
+
+
 
