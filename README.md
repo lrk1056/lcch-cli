@@ -677,6 +677,119 @@ JSON 格式输出：
 lcch cache --json
 ```
 
+## 场景七：管理 MCP 和 Hooks
+
+查看已配置的 MCP 服务器和 Hooks。
+
+### 查看 MCP 服务器
+
+```bash
+lcch mcp list
+```
+
+输出示例：
+
+```
+🖥️ MCP 服务器列表
+
+📍 全局 (2)
+  ├─ mcp-server-filesystem
+  │    路径: /usr/local/lib/node_modules/mcp-filesystem
+  │    状态: ✅ 启用
+  └─ mcp-server-github
+       路径: /usr/local/lib/node_modules/mcp-github
+       状态: ✅ 启用
+
+📍 项目级 (3)
+  /Users/lrk/workspace/my-project
+    └─ mcp-server-sql
+         路径: ./node_modules/mcp-sql
+         状态: ✅ 启用
+
+  /Users/lrk/workspace/another-project
+    ├─ mcp-server-postgres
+    │   状态: ✅ 启用
+    └─ mcp-server-redis
+        状态: ❌ 禁用
+```
+
+### 查看 MCP 详情
+
+交互式选择查看详细配置：
+
+```bash
+lcch mcp info
+```
+
+输出示例：
+
+```
+🔍 MCP 服务器详情
+
+请选择要查看的服务器：
+  [1] mcp-server-filesystem (全局)
+  [2] mcp-server-github (全局)
+  [3] mcp-server-sql (/Users/lrk/workspace/my-project)
+  [4] mcp-server-postgres (/Users/lrk/workspace/another-project)
+
+选择: 3
+
+─────────────────────────────────────────
+  mcp-server-sql (项目级)
+─────────────────────────────────────────
+  项目: /Users/lrk/workspace/my-project
+  类型: command
+  命令: node
+  参数: ["~/mcp-sql/index.js"]
+
+  环境变量:
+    DATABASE_URL: postg*****  ← 敏感信息已模糊化
+    API_KEY: sk-te*****       ← 敏感信息已模糊化
+
+  其他配置:
+    timeout: 30000
+    autoApprove: false
+    enabled: true
+```
+
+显示完整敏感信息：
+
+```bash
+lcch mcp info --show
+```
+
+💡 **注意**：默认模糊化包含 `key`、`token`、`secret`、`password`、`auth` 或以 `_pass` 结尾的环境变量。
+
+### 查看 Hooks
+
+```bash
+lcch hooks list
+```
+
+输出示例：
+
+```
+🪝 Hooks 列表
+
+📍 全局 (1)
+  ├─ Hook: afterModelWrite
+  │   脚本: /Users/lrk/.claude/hooks/afterModelWrite.js
+  │   事件: post-write
+  └─ 配置: { autoFormat: true }
+
+📍 项目级 (2)
+  /Users/lrk/workspace/my-project
+    └─ Hook: customPrompt
+         脚本: .claude/hooks/custom-prompt.js
+         事件: pre-prompt
+
+  /Users/lrk/workspace/another-project
+    └─ Hook: gitCommit
+         脚本: .claude/hooks/git-commit.js
+         事件: pre-commit
+```
+
+
 
 
 
