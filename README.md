@@ -154,3 +154,77 @@ lcch projects list --resume
 ```
 
 💡 **提示**：`lcch project <path>` 可查看单个项目的详细信息。
+
+## 场景二：清理无用数据
+
+发现有无效项目或过多 resume，需要清理释放空间。
+
+### 交互式清理无效项目
+
+```bash
+lcch projects clean
+```
+
+交互流程：
+1. 显示项目汇总（有效/无效/孤立项目统计）
+2. 选择项目阶段：有效/无效项目默认不选中，孤立项目默认全选
+3. 确认删除阶段：二次确认后执行删除
+
+输出示例：
+
+```
+🧹 项目清理
+
+项目统计: 有效 3 | 无效 2 | 孤立 0
+
+请选择要删除的项目：
+  ✓ /Users/lrk/workspace/my-project
+  ✗ /Users/lrk/workspace/old-project
+  ✗ /Users/lrk/workspace/deleted-app
+
+已选择: 2 个项目
+确认删除这些无效项目？[y/N]: y
+
+✅ 已删除 2 个无效项目
+```
+
+### 快速清理所有无效项目
+
+```bash
+# 带确认提示
+lcch projects clean --all
+
+# 强制删除，无确认
+lcch projects clean --force
+```
+
+💡 **提示**：清理前会自动创建配置备份，可通过 `lcch backup_config restore` 恢复。
+
+### 删除会话历史
+
+删除特定项目的会话历史记录：
+
+```bash
+lcch project /Users/lrk/workspace/my-project --sessions --delete-sessions
+```
+
+交互流程：
+1. 显示该项目的所有会话（按时间排序）
+2. 选择要删除的会话（默认全选）
+3. 二次确认后删除
+
+### 删除 Resume
+
+查看并删除项目的 resume：
+
+```bash
+lcch projects list --resume --delete-resumes
+```
+
+交互流程：
+1. 选择项目阶段（孤立项目默认全选）
+2. 选择 resume 阶段（显示路径、Session ID、大小，默认全选）
+3. 二次确认后删除
+
+💡 **提示**：`--delete-resumes` 只能删除 resume，不能删除会话。删除会话请用 `--delete-sessions`。
+
