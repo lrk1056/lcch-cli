@@ -1,6 +1,6 @@
 {
   "name": "lcch-cli",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Claude Code Helper - 管理 Claude Code 配置的 CLI 工具",
   "main": "dist/index.js",
   "bin": {
