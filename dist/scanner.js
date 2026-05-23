@@ -64,6 +64,7 @@ exports.getProjectResumeInfo = getProjectResumeInfo;
 exports.getOrphanedResumes = getOrphanedResumes;
 exports.deleteProjectResumes = deleteProjectResumes;
 exports.getAllMcpServers = getAllMcpServers;
+exports.getAllMcpServersWithFiles = getAllMcpServersWithFiles;
 exports.groupMcpServersByScope = groupMcpServersByScope;
 exports.calculateGlobalStats = calculateGlobalStats;
 exports.getCacheInfo = getCacheInfo;
@@ -627,6 +628,23 @@ async function deleteProjectResumes(projectPath, sessionIds) {
     return deletedCount;
 }
 /**
+ * 读取项目目录中的 .mcp.json 文件
+ */
+async function readProjectMcpJson(projectPath) {
+    const mcpJsonPath = path.join(projectPath, '.mcp.json');
+    if (!await fs.pathExists(mcpJsonPath)) {
+        return null;
+    }
+    try {
+        const content = await fs.readFile(mcpJsonPath, 'utf-8');
+        const data = JSON.parse(content);
+        return data.mcpServers || null;
+    }
+    catch {
+        return null;
+    }
+}
+/**
  * 获取所有 MCP 服务器信息
  */
 function getAllMcpServers(config) {
@@ -641,7 +659,7 @@ function getAllMcpServers(config) {
             });
         }
     }
-    // 项目级 MCP 服务器
+    // 项目级 MCP 服务器（从 ~/.claude.json 中读取）
     for (const [projectPath, projectConfig] of Object.entries(config.projects)) {
         if (projectConfig.mcpServers) {
             for (const [name, serverConfig] of Object.entries(projectConfig.mcpServers)) {
@@ -651,6 +669,40 @@ function getAllMcpServers(config) {
                     scope: 'project',
                     projectPath,
                 });
+            }
+        }
+    }
+    return mcpServers;
+}
+/**
+ * 获取所有 MCP 服务器信息（包含 .mcp.json 文件中的定义）
+ */
+async function getAllMcpServersWithFiles(config) {
+    const mcpServers = getAllMcpServers(config);
+    const seenServers = new Set();
+    // 记录已收集的服务器名称（避免重复）
+    for (const server of mcpServers) {
+        seenServers.add(`${server.scope}:${server.projectPath || 'global'}:${server.name}`);
+    }
+    // 扫描每个有效项目目录中的 .mcp.json 文件
+    for (const projectPath of Object.keys(config.projects)) {
+        const expandedPath = projectPath.replace(/^~/, os.homedir());
+        if (!await fs.pathExists(expandedPath)) {
+            continue;
+        }
+        const mcpServersFromJson = await readProjectMcpJson(expandedPath);
+        if (mcpServersFromJson) {
+            for (const [name, serverConfig] of Object.entries(mcpServersFromJson)) {
+                const key = `project:${projectPath}:${name}`;
+                if (!seenServers.has(key)) {
+                    seenServers.add(key);
+                    mcpServers.push({
+                        name,
+                        config: serverConfig,
+                        scope: 'project',
+                        projectPath,
+                    });
+                }
             }
         }
     }

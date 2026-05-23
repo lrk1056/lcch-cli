@@ -33,7 +33,7 @@ import {
   getOrphanedResumes,
   deleteProjectResumes,
   calculateGlobalStats,
-  getAllMcpServers,
+  getAllMcpServersWithFiles,
   groupMcpServersByScope,
   getAllHooksWithScope,
   groupHooksByScope,
@@ -1724,7 +1724,7 @@ mcpCmd
   .action(async () => {
     try {
       const config = await readConfig();
-      const mcpServers = getAllMcpServers(config);
+      const mcpServers = await getAllMcpServersWithFiles(config);
       const { global, project } = groupMcpServersByScope(mcpServers);
 
       if (mcpServers.length === 0) {
@@ -1787,7 +1787,7 @@ mcpCmd
   .action(async (options) => {
     try {
       const config = await readConfig();
-      const mcpServers = getAllMcpServers(config);
+      const mcpServers = await getAllMcpServersWithFiles(config);
 
       if (mcpServers.length === 0) {
         console.log(chalk.yellow('\n没有找到 MCP 服务器'));

@@ -25,7 +25,7 @@ npm publish              # 自动触发 prepublishOnly（先 build 再发布）
 
 模块按职责分层，`index.ts` 为薄编排层，具体逻辑下沉到三个核心模块：
 
-- **`src/scanner.ts`** — 核心数据层。负责所有对 `~/.claude.json`、Claude 缓存目录和 `settings.json` 的读取、解析与统计计算。导出的函数被 `index.ts`、`backup.ts` 广泛依赖。包含项目扫描、会话历史读取、MCP/Hooks 收集、缓存信息获取、敏感信息扫描等。
+- **`src/scanner.ts`** — 核心数据层。负责所有对 `~/.claude.json`、Claude 缓存目录和 `settings.json` 的读取、解析与统计计算。导出的函数被 `index.ts`、`backup.ts` 广泛依赖。包含项目扫描、会话历史读取、MCP/Hooks 收集（含 `.mcp.json` 文件扫描）、缓存信息获取、敏感信息扫描等。
 - **`src/backup.ts`** — 备份操作层。管理 `~/.lcch/backups/config/` 和 `~/.lcch/backups/settings/` 中的备份文件，提供创建、列出、恢复、删除功能。恢复前会自动创建 `*.backup_auto_before_restore` 固定名称的覆盖式备份。
 - **`src/export.ts`** — 导出操作层。读取项目 resume JSONL 文件，按交互式选择的条件（会话、角色、内容类型）导出为 JSON / Markdown / HTML / Text 格式。相对独立，不依赖 backup。
 - **`src/types.ts`** — 共享类型契约。定义 `ClaudeConfig`、`ProjectConfig`、`ScanResult`、`BackupTarget`、`ExportOptions` 等接口，被所有模块导入。
@@ -40,12 +40,16 @@ npm publish              # 自动触发 prepublishOnly（先 build 再发布）
 - Claude 主配置：`~/.claude.json`
 - 全局设置：`~/.claude/settings.json`
 - 项目级设置：`<project>/.claude/settings.json`
+- 项目级本地设置：`<project>/.claude/settings.local.json`（包含 `enableAllProjectMcpServers`、`enabledMcpjsonServers` 等）
+- 项目级 MCP 定义：`<project>/.mcp.json`（Claude Code 支持的项目级 MCP 服务器配置文件，格式为 `{ "mcpServers": { ... } }`）
 - 会话历史：`~/.claude/history.jsonl`
 - Resume 会话：`~/.claude/projects/<normalized-path>/<session-id>.jsonl`
 - 项目提示词：`~/.claude/projects/<normalized-path>/prompts/`
 - LCCH 备份：`~/.lcch/backups/config/`（.claude.json）、`~/.lcch/backups/settings/`（settings.json）
 
 **路径标准化规则**：项目路径中的 `/` 被替换为 `-`，例如 `/Users/lrk/project` → `-Users-lrk-project`。该逻辑在 scanner 中多处使用，涉及 resume 文件定位和项目缓存目录扫描时需注意。
+
+**MCP 服务器数据来源**：项目级 MCP 服务器可能来自两处——`~/.claude.json` 中 `projects[path].mcpServers`（写入配置的），以及项目目录下的 `.mcp.json` 文件。`getAllMcpServersWithFiles` 函数会合并这两处数据。
 
 **备份命名**：
 - 手动备份：`.claude.json.backup.<timestamp>` / `settings.json.backup.<timestamp>`

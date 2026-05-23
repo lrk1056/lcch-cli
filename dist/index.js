@@ -1486,7 +1486,7 @@ mcpCmd
     .action(async () => {
     try {
         const config = await (0, scanner_1.readConfig)();
-        const mcpServers = (0, scanner_1.getAllMcpServers)(config);
+        const mcpServers = await (0, scanner_1.getAllMcpServersWithFiles)(config);
         const { global, project } = (0, scanner_1.groupMcpServersByScope)(mcpServers);
         if (mcpServers.length === 0) {
             console.log(chalk_1.default.yellow('\n没有找到 MCP 服务器'));
@@ -1543,7 +1543,7 @@ mcpCmd
     .action(async (options) => {
     try {
         const config = await (0, scanner_1.readConfig)();
-        const mcpServers = (0, scanner_1.getAllMcpServers)(config);
+        const mcpServers = await (0, scanner_1.getAllMcpServersWithFiles)(config);
         if (mcpServers.length === 0) {
             console.log(chalk_1.default.yellow('\n没有找到 MCP 服务器'));
             return;
