@@ -21,7 +21,7 @@
     "cli",
     "helper"
   ],
-  "author": "",
+  "author": "liurenkui",
   "license": "MIT",
   "files": [
     "dist/**/*.js"
