@@ -37,6 +37,5 @@ temp/
 package-lock.json
 
 # Claude Code
-CLAUDE.md
 .claude/
 .omc
